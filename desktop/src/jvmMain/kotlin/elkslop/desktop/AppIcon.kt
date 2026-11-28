@@ -3,8 +3,10 @@
 
 package elkslop.desktop
 
+import java.awt.Color
 import java.awt.Image
 import java.awt.RenderingHints
+import java.awt.geom.RoundRectangle2D
 import java.awt.Taskbar
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -16,62 +18,60 @@ import javax.imageio.ImageIO
 import javax.swing.JFrame
 
 /**
- * The application icon: a pixel-art acorn, brown cap and green nut, in the
- * spirit of Acorn Computers' logo. Drawn from a 32 x 32 grid and scaled with
- * nearest-neighbour filtering, so it stays crisp at every size.
+ * The application icon: the acorn of Acorn's logo in green on a brown rounded
+ * square. The acorn is a 21 x 36 pixel grid, scaled with nearest-neighbour
+ * filtering so it stays crisp at every size.
  */
 object AppIcon {
-    private val ART = arrayOf(
-        "................................",
-        "................................",
-        "................................",
-        "...............ss...............",
-        "..............ss................",
-        "..............ss................",
-        "..........cCCCCCCCCCCc..........",
-        "........cCCCCCCCCCCCCCCc........",
-        ".......cCCtCCtCCtCCtCCtCc.......",
-        "......cCCCCCCCCCCCCCCCCCCc......",
-        "......cCtCCtCCtCCtCCtCCtCc......",
-        "......cCCCCCCCCCCCCCCCCCCc......",
-        ".......cddddddddddddddddc.......",
-        "........nnnnnnnnnnnnnnnN........",
-        "........nnhhnnnnnnnnnnnN........",
-        "........nhhnnnnnnnnnnnnN........",
-        "........nhhnnnnnnnnnnnnN........",
-        "........nhnnnnnnnnnnnnNN........",
-        "........nhnnnnnnnnnnnnNN........",
-        "........nnnnnnnnnnnnnnNN........",
-        ".........nnnnnnnnnnnnNN.........",
-        ".........nnnnnnnnnnnnNN.........",
-        "..........nnnnnnnnnnNN..........",
-        "...........nnnnnnnnNN...........",
-        "............nnnnnnNN............",
-        ".............nnnnNN.............",
-        "..............nnNN..............",
-        "...............NN...............",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
+    private val ACORN = arrayOf(
+        ".........###.........",
+        ".......#######.......",
+        ".....###########.....",
+        "....#############....",
+        "....#############....",
+        "...###############...",
+        "...###############...",
+        "..#################..",
+        "..#################..",
+        "..#################..",
+        ".###################.",
+        ".###################.",
+        ".###################.",
+        ".###################.",
+        ".###################.",
+        "#####################",
+        "#####################",
+        "#####################",
+        "#####################",
+        "#####################",
+        "#####################",
+        "#####################",
+        ".....................",
+        "#####################",
+        ".###################.",
+        ".###################.",
+        "..#################..",
+        "...###############...",
+        "....#############....",
+        "##....#########......",
+        "..###....###.........",
+        "....#########........",
+        "........########.....",
+        "............#######..",
+        "................#####",
+        "...................##",
     )
 
-    private val PALETTE = mapOf(
-        '.' to 0x00000000,
-        's' to 0xFF4A301A.toInt(), // stem
-        'C' to 0xFF8C5C30.toInt(), // cap
-        'c' to 0xFF623E20.toInt(), // cap edge
-        't' to 0xFF704826.toInt(), // cap scales
-        'd' to 0xFF462C16.toInt(), // cap rim shadow
-        'n' to 0xFF4CA840.toInt(), // nut
-        'N' to 0xFF2C762C.toInt(), // nut shade
-        'h' to 0xFFAAE28C.toInt(), // highlight
-    )
+    /** The acorn. */
+    const val GREEN = 0xFF3DAA3D.toInt()
 
-    private val base: BufferedImage by lazy {
-        BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB).apply {
-            for ((y, row) in ART.withIndex()) {
-                for ((x, char) in row.withIndex()) setRGB(x, y, PALETTE.getValue(char))
+    /** The background. */
+    const val BROWN = 0xFF5A3A22.toInt()
+
+    private val acorn: BufferedImage by lazy {
+        BufferedImage(ACORN[0].length, ACORN.size, BufferedImage.TYPE_INT_ARGB).apply {
+            for ((y, row) in ACORN.withIndex()) {
+                for ((x, char) in row.withIndex()) if (char == '#') setRGB(x, y, GREEN)
             }
         }
     }
@@ -80,8 +80,15 @@ object AppIcon {
     fun render(size: Int): BufferedImage {
         val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
         val g = image.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.color = Color(BROWN, true)
+        val corner = size * 0.36
+        g.fill(RoundRectangle2D.Double(0.0, 0.0, size.toDouble(), size.toDouble(), corner, corner))
+        // The acorn fills 3/4 of the height, centred, keeping its pixels square.
+        val height = size * 3 / 4
+        val width = height * ACORN[0].length / ACORN.size
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-        g.drawImage(base, 0, 0, size, size, null)
+        g.drawImage(acorn, (size - width) / 2, (size - height) / 2, width, height, null)
         g.dispose()
         return image
     }
