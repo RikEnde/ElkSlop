@@ -6,7 +6,8 @@ package elkslop.desktop
 import elkslop.debugger.DebuggerWindow
 import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronLabels
-import elkslop.electron.ElectronMachine
+import elkslop.electron.Disc
+import elkslop.electron.ElectronModel
 import java.awt.BorderLayout
 import java.awt.FileDialog
 import java.awt.Toolkit
@@ -38,8 +39,10 @@ import javax.swing.WindowConstants
 import kotlin.system.exitProcess
 
 class EmulatorWindow(private val roms: Roms, private val options: Options) : Emulator.Listener {
+    /** The model running now. */
+    @Volatile private var model = options.model
     private val emulator = Emulator(
-        createMachine = { ElectronMachine(roms.os, roms.basic) },
+        createMachine = machineMaker(model),
         soundEnabled = options.sound,
         listener = this,
     )
@@ -54,6 +57,20 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     @Volatile private var capsLock = false
     @Volatile private var motorRunning = false
     private var tapeName: String? = null
+    private val discNames = arrayOfNulls<String>(2)
+    private val cartridgeNames = arrayOfNulls<String>(2)
+    private var printerName: String? = null
+    @Volatile private var discMotor = false
+    private lateinit var discMenu: JMenu
+    private lateinit var plus1Menu: JMenu
+    private lateinit var joystickItem: JCheckBoxMenuItem
+    private val modelItems = HashMap<ElectronModel, JRadioButtonMenuItem>()
+    private val writeProtectItems = Array(2) { JCheckBoxMenuItem("Write Protect") }
+    private val removeCartridgeItems = Array(2) { slot -> item("Remove Cartridge", null) { insertCartridge(slot, null) } }
+    private var stopPrintingItem = item("Stop Printing", null) { setPrinter(null) }
+
+    /** Joystick 1 from the arrow keys and Space, when [joystickItem] is on: the keys held now. */
+    private val joystickKeys = HashSet<Int>()
     private val debuggerWindow by lazy {
         DebuggerWindow(emulator.debugTarget, "Elkslop Debugger", ElectronLabels::forAddress, AppIcon::install)
     }
@@ -86,12 +103,17 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
 
         for (address in options.breakpoints) emulator.setBreakpoint(address, true)
         options.tape?.let { insertTape(it) }
+        for ((drive, file) in options.discs.withIndex()) file?.let { insertDisc(drive, it) }
+        for ((slot, file) in options.cartridges.withIndex()) insertCartridge(slot, file)
+        options.printer?.let { setPrinter(it) }
+        // ADFS leaves the drive alone at power-on, so boot with a SHIFT+BREAK once the machine is up.
+        if (options.boot) emulator.pressBreakWith(ElectronKey.SHIFT, delayFrames = BOOT_FRAMES)
         options.typeText?.let { emulator.type(it, delayFrames = BOOT_FRAMES) }
         options.run?.let { file ->
             insertTape(file)?.let { cassette ->
                 fastLoadingItem.isSelected = true
                 emulator.fastTape = true
-                emulator.type(cassette.runCommand + "\n", delayFrames = BOOT_FRAMES)
+                emulator.type(cassette.runCommandOn(model) + "\n", delayFrames = BOOT_FRAMES)
                 updateTitle()
             }
         }
@@ -141,6 +163,32 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         SwingUtilities.invokeLater { debuggerWindow.show() }
     }
 
+    override fun discMotorChanged(on: Boolean) {
+        discMotor = on
+        SwingUtilities.invokeLater { updateTitle() }
+    }
+
+    override fun discSaveFailed(drive: Int, file: File, error: IOException) {
+        SwingUtilities.invokeLater {
+            JOptionPane.showMessageDialog(
+                frame,
+                "Couldn't save the disc in drive $drive to ${file.name}:\n${error.message ?: error}\n\n" +
+                    "The disc stays in the drive with its changes. Use Disc > Drive $drive > Save Disc As to keep them.",
+                "Elkslop",
+                JOptionPane.ERROR_MESSAGE,
+            )
+        }
+    }
+
+    override fun printerFailed(file: File, error: IOException) {
+        SwingUtilities.invokeLater {
+            printerName = null
+            updatePlus1Menu()
+            updateTitle()
+            JOptionPane.showMessageDialog(frame, "Printing to ${file.name} stopped:\n${error.message ?: error}", "Elkslop", JOptionPane.ERROR_MESSAGE)
+        }
+    }
+
     private val keyListener = object : KeyAdapter() {
         override fun keyPressed(e: KeyEvent) {
             // Leave Command shortcuts to the menu bar.
@@ -150,6 +198,10 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             if (e.keyCode == KeyMapping.BREAK_KEY) {
                 resume()
                 emulator.pressBreak()
+                e.consume()
+                return
+            }
+            if (joystickKey(e.keyCode, down = true)) {
                 e.consume()
                 return
             }
@@ -171,6 +223,10 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         }
 
         override fun keyReleased(e: KeyEvent) {
+            if (joystickKey(e.keyCode, down = false)) {
+                e.consume()
+                return
+            }
             val key = KeyMapping.forKeyCode(e.keyCode)
             if (naturalLayout) {
                 val modifier = KeyMapping.naturalModifier(e.keyCode)
@@ -186,6 +242,19 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
                 setFuncLatch(false)
             }
         }
+    }
+
+    /** Moves joystick 1 if [keyCode] is one of its keys and [joystickItem] is on; true if it was. */
+    private fun joystickKey(keyCode: Int, down: Boolean): Boolean {
+        if (!joystickItem.isSelected || keyCode !in JOYSTICK_KEYS) return false
+        if (down) joystickKeys += keyCode else joystickKeys -= keyCode
+        fun held(code: Int) = if (code in joystickKeys) 1 else 0
+        emulator.joystick(
+            x = held(KeyEvent.VK_RIGHT) - held(KeyEvent.VK_LEFT),
+            y = held(KeyEvent.VK_DOWN) - held(KeyEvent.VK_UP),
+            fire = KeyEvent.VK_SPACE in joystickKeys,
+        )
+        return true
     }
 
     private fun setFuncLatch(on: Boolean) {
@@ -218,6 +287,16 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             add(item("Power Cycle", null) {
                 resume()
                 emulator.powerCycle()
+            })
+            add(JMenu("Restart As").apply {
+                val group = ButtonGroup()
+                for (m in ElectronModel.entries) {
+                    val choice = JRadioButtonMenuItem(m.title + if (m == ElectronModel.DEFAULT) " (default)" else "", m == this@EmulatorWindow.model)
+                    choice.addActionListener { restartAs(m) }
+                    group.add(choice)
+                    modelItems[m] = choice
+                    add(choice)
+                }
             })
             addSeparator()
             add(JCheckBoxMenuItem("Sound", options.sound).apply {
@@ -252,6 +331,12 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             }
             add(fastLoadingItem)
         })
+        add(JMenu("Disc").apply {
+            discMenu = this
+            for (drive in 0..1) add(createDriveMenu(drive))
+        })
+        add(createPlus1Menu())
+        updateExpansionMenus()
         add(JMenu("Debug").apply {
             add(item("Debugger...", shortcut(KeyEvent.VK_D)) { debuggerWindow.show() })
             add(item("Break into Debugger", null) {
@@ -276,6 +361,65 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         add(JMenu("Help").apply {
             add(item("Keyboard", null) { showKeyboardHelp() })
         })
+    }
+
+    /** One of the Plus 3's two drives. */
+    private fun createDriveMenu(drive: Int) = JMenu("Drive $drive").apply {
+        add(item("Insert Disc...", if (drive == 0) shortcut(KeyEvent.VK_K) else null) { chooseDisc(drive) })
+        add(JMenu("New Blank Disc").apply {
+            add(item("ADFS M, Single-Sided (.adf)", null) { insertBlank(drive, 1) })
+            add(item("ADFS L, Double-Sided (.adl)", null) { insertBlank(drive, 2) })
+        })
+        add(item("Save Disc As...", null) { saveDisc(drive) })
+        addSeparator()
+        add(writeProtectItems[drive].apply {
+            toolTipText = "Writes fail with \"Disc protected\", like a disc with its tab open"
+            addActionListener { emulator.setWriteProtected(drive, isSelected) }
+        })
+        add(item("Eject", null) {
+            emulator.ejectDisc(drive)
+            discNames[drive] = null
+            updateTitle()
+        })
+    }
+
+    private fun createPlus1Menu() = JMenu("Plus 1").apply {
+        plus1Menu = this
+        for ((slot, name) in listOf("Front Slot", "Rear Slot").withIndex()) {
+            add(JMenu(name).apply {
+                add(item("Insert Cartridge...", null) { chooseCartridge(slot) })
+                add(removeCartridgeItems[slot])
+            })
+        }
+        addSeparator()
+        add(item("Print to File...", null) { choosePrinterFile() })
+        add(stopPrintingItem)
+        addSeparator()
+        joystickItem = JCheckBoxMenuItem("Joystick from Keys").apply {
+            toolTipText = "The arrow keys move joystick 1 and Space fires, instead of typing"
+            addActionListener {
+                joystickKeys.clear()
+                emulator.joystick(0, 0, false)
+                emulator.releaseAll()
+                updateTitle()
+                screen.requestFocusInWindow()
+            }
+        }
+        add(joystickItem)
+    }
+
+    /** The Disc and Plus 1 menus work only on a model with that expansion. */
+    private fun updateExpansionMenus() {
+        discMenu.isEnabled = model.hasPlus3
+        discMenu.toolTipText = if (model.hasPlus3) null else "Needs a Plus 3: Machine > Restart As"
+        plus1Menu.isEnabled = model.hasPlus1
+        plus1Menu.toolTipText = if (model.hasPlus1) null else "Needs a Plus 1: Machine > Restart As"
+        updatePlus1Menu()
+    }
+
+    private fun updatePlus1Menu() {
+        for (slot in 0..1) removeCartridgeItems[slot].isEnabled = cartridgeNames[slot] != null
+        stopPrintingItem.isEnabled = printerName != null
     }
 
     /** Electron keys a host keyboard lacks, or that need a held modifier. */
@@ -350,13 +494,137 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     }
 
     private fun updateTitle() {
-        frame.title = "Elkslop - Acorn Electron" +
+        frame.title = "Elkslop - Acorn ${model.title}" +
             (if (capsLock) "  [CAPS]" else "") +
             (if (naturalLayout) "  [NATURAL]" else "") +
+            (if (model.hasPlus1 && joystickItem.isSelected) "  [JOYSTICK]" else "") +
             (tapeName?.let { "  [$it]" } ?: "") +
             (if (emulator.fastTape) "  [FAST]" else "") +
             (if (motorRunning) "  [MOTOR]" else "") +
+            (if (model.hasPlus3) discNames.withIndex().joinToString("") { (drive, name) -> name?.let { "  [$drive: $it]" } ?: "" } else "") +
+            (if (discMotor) "  [DISC]" else "") +
+            (if (model.hasPlus1 && printerName != null) "  [PRINTING]" else "") +
             (if (emulator.paused) "  (paused)" else "")
+    }
+
+    /** [model] machines, with the ROMs it needs. */
+    private fun machineMaker(model: ElectronModel): () -> elkslop.electron.ElectronMachine = { roms.newMachine(model) }
+
+    /** Switches the machine off and on again as [newModel]; the tape, discs and cartridges stay. */
+    private fun restartAs(newModel: ElectronModel) {
+        if (newModel == model) return
+        try {
+            roms.check(newModel)
+        } catch (e: IOException) {
+            modelItems[model]?.isSelected = true
+            JOptionPane.showMessageDialog(frame, "Can't start the ${newModel.title}:\n${e.message}", "Restart As", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        model = newModel
+        resume()
+        emulator.changeMachine(machineMaker(newModel))
+        updateExpansionMenus()
+        updateTitle()
+        screen.requestFocusInWindow()
+    }
+
+    private fun chooseDisc(drive: Int) {
+        val dialog = FileDialog(frame, "Insert Disc in Drive $drive", FileDialog.LOAD)
+        dialog.directory = defaultDiscDirectory().path
+        dialog.isVisible = true
+        val name = dialog.file
+        if (name != null) insertDisc(drive, File(dialog.directory, name))
+        screen.requestFocusInWindow()
+    }
+
+    private fun insertDisc(drive: Int, file: File) {
+        try {
+            val disc = DiscFile.load(file)
+            // A disc inside the app keeps its changes in memory until Save Disc As.
+            emulator.insertDisc(drive, disc, file.takeUnless(::isBundled))
+            discNames[drive] = file.name
+            writeProtectItems[drive].isSelected = disc.writeProtected
+            updateTitle()
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Couldn't load ${file.name}:\n${e.message ?: e}", "Insert Disc", JOptionPane.ERROR_MESSAGE)
+        }
+    }
+
+    private fun insertBlank(drive: Int, sides: Int) {
+        emulator.insertDisc(drive, Disc.blank(sides), null)
+        discNames[drive] = if (sides == 2) "blank .adl" else "blank .adf"
+        writeProtectItems[drive].isSelected = false
+        updateTitle()
+    }
+
+    /** Writes the disc to a file, which then keeps receiving its changes. */
+    private fun saveDisc(drive: Int) {
+        val dialog = FileDialog(frame, "Save Drive $drive's Disc As", FileDialog.SAVE)
+        dialog.directory = saveDirectory(defaultDiscDirectory()).path
+        dialog.file = discNames[drive]?.takeIf { !it.startsWith("blank ") && (it.endsWith(".adf") || it.endsWith(".adl")) }
+            ?: if (discNames[drive] == "blank .adl") "disc.adl" else "disc.adf"
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        val file = File(dialog.directory, name)
+        emulator.saveDiscAs(drive, file) { error ->
+            SwingUtilities.invokeLater {
+                if (error == null) {
+                    discNames[drive] = file.name
+                    updateTitle()
+                } else {
+                    JOptionPane.showMessageDialog(frame, "Couldn't save ${file.name}:\n${error.message ?: error}", "Save Disc As", JOptionPane.ERROR_MESSAGE)
+                }
+            }
+        }
+    }
+
+    private fun chooseCartridge(slot: Int) {
+        val dialog = FileDialog(frame, "Insert Cartridge in the ${if (slot == 0) "Front" else "Rear"} Slot", FileDialog.LOAD)
+        dialog.isVisible = true
+        val name = dialog.file
+        if (name != null) insertCartridge(slot, File(dialog.directory, name))
+        screen.requestFocusInWindow()
+    }
+
+    /** Plugs the cartridge in [file] into [slot], or empties it; the machine restarts, as cartridges go in with the power off. */
+    private fun insertCartridge(slot: Int, file: File?) {
+        val cartridge = try {
+            file?.let(::loadCartridge)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Couldn't load ${file?.name}:\n${e.message ?: e}", "Insert Cartridge", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        resume()
+        emulator.insertCartridge(slot, cartridge)
+        cartridgeNames[slot] = file?.name
+        updatePlus1Menu()
+        updateTitle()
+    }
+
+    private fun choosePrinterFile() {
+        val dialog = FileDialog(frame, "Print to File", FileDialog.SAVE)
+        dialog.directory = saveDirectory(File(System.getProperty("user.home"))).path
+        dialog.file = "printout.txt"
+        dialog.isVisible = true
+        val name = dialog.file
+        if (name != null) setPrinter(File(dialog.directory, name))
+        screen.requestFocusInWindow()
+    }
+
+    /** Sends the printer port to the end of [file], or nowhere. */
+    private fun setPrinter(file: File?) {
+        emulator.setPrinter(file) { error ->
+            SwingUtilities.invokeLater {
+                printerName = if (error == null) file?.name else null
+                updatePlus1Menu()
+                updateTitle()
+                if (error != null) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't print to ${file?.name}:\n${error.message ?: error}", "Print to File", JOptionPane.ERROR_MESSAGE)
+                }
+            }
+        }
     }
 
     private fun chooseTape() {
@@ -431,6 +699,11 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             Pause: F9.   Paste as Typing types text from the clipboard.
             Tapes: insert one from the Tape menu, then type CHAIN "" and RETURN.
             Tape > Fast Loading skips the wait; [FAST] in the title bar shows it's on.
+
+            Machine > Restart As adds a Plus 1 (cartridges, joystick, printer), a Plus 3
+            (a disc drive with ADFS), or both. With a Plus 3, *TAPE switches to tapes
+            and *ADFS back; *MOUNT reads a disc, and SHIFT+BREAK boots it.
+            Plus 1 > Joystick from Keys: the arrows move joystick 1 and Space fires.
             """.trimIndent(),
             "Keyboard",
             JOptionPane.PLAIN_MESSAGE,
@@ -447,5 +720,6 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     private companion object {
         const val VOLUME = 0.25f
         val MODIFIERS = setOf(ElectronKey.SHIFT, ElectronKey.CONTROL, ElectronKey.FUNC)
+        val JOYSTICK_KEYS = setOf(KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_SPACE)
     }
 }

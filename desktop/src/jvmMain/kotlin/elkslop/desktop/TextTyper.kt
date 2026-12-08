@@ -51,9 +51,15 @@ class TextTyper {
         return skipped
     }
 
-    /** Press [keys] together for [holdFrames] frames, then release them. */
-    fun enqueueChord(keys: List<ElectronKey>, holdFrames: Int = PRESS_FRAMES, onPress: ((ElectronMachine) -> Unit)? = null) {
+    /** Press [keys] together for [holdFrames] frames, then release them; start after at least [delayFrames]. */
+    fun enqueueChord(
+        keys: List<ElectronKey>,
+        holdFrames: Int = PRESS_FRAMES,
+        delayFrames: Int = 0,
+        onPress: ((ElectronMachine) -> Unit)? = null,
+    ) {
         pending += Item.Chord(keys, holdFrames, onPress)
+        waitFrames = maxOf(waitFrames, delayFrames)
     }
 
     fun cancel(machine: ElectronMachine) {

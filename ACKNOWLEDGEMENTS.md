@@ -32,10 +32,18 @@ written by Sophie Wilson.
   Pol and Nigel Barnes, BSD-3-Clause. Our ULA follows its register behavior,
   palette wiring, interrupt timing and keyboard layout, and we checked our work
   against it throughout. Its UEF reader (`src/lib/formats/uef_cas.cpp`) was our
-  reference for the tape format's chunks.
+  reference for the tape format's chunks. Its Electron expansion devices
+  (`src/devices/bus/electron/plus1.cpp`, `plus3.cpp`, `exp.cpp`, by Nigel
+  Barnes) and ADC0844 (`src/devices/machine/adc0844.cpp`, by Dirk Best) told us
+  how the Plus 1 and Plus 3 decode their addresses and ROM pages.
 - **[Elkulator](https://github.com/dmcoles/elkulator)** and its contributors:
   our BASIC ROM image comes from the
-  [Elkulator distribution](https://elkulator.acornelectron.co.uk/ElkulatorV1.0Win.zip).
+  [Elkulator distribution](https://elkulator.acornelectron.co.uk/ElkulatorV1.0Win.zip),
+  and the Plus 1 Expansion ROM, ADFS 1.00 and the Plus 3 Welcome disc from its
+  Linux distribution. The two ROMs match the ones MAME expects (CRC32
+  `ac30b0ed` and `3289bdc6`).
+- **Beebslop** and **Arcslop**: the WD1770 disc controller and the disc model
+  came from Beebslop, which took its controller from Arcslop's WD1772.
 
 ## ROM disassemblies
 

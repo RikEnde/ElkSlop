@@ -30,6 +30,18 @@ SPDX-FileCopyrightText = "1982-1983 Acorn Computers Ltd"
 SPDX-License-Identifier = "LicenseRef-Acorn-ROM"
 
 [[annotations]]
+path = ["roms/plus1.rom", "roms/adfs.rom"]
+precedence = "override"
+SPDX-FileCopyrightText = "1984 Acorn Computers Ltd"
+SPDX-License-Identifier = "LicenseRef-Acorn-ROM"
+
+[[annotations]]
+path = ["discs/*.adf"]
+precedence = "override"
+SPDX-FileCopyrightText = "Acorn Computers Ltd"
+SPDX-License-Identifier = "LicenseRef-Acorn-ROM"
+
+[[annotations]]
 path = ["tapes/*.uef"]
 precedence = "override"
 SPDX-FileCopyrightText = "Acorn Computers Ltd and Acornsoft"

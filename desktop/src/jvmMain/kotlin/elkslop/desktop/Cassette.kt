@@ -5,12 +5,19 @@ package elkslop.desktop
 
 import elkslop.devkit.BuildError
 import elkslop.devkit.Devkit
+import elkslop.electron.ElectronModel
 import elkslop.electron.UefTape
 import java.io.File
 import java.io.IOException
 
 /** A tape to put in the recorder, and what to type to run the program on it. */
 class Cassette(val tape: UefTape, val runCommand: String) {
+    /**
+     * What to type on [model] to run the program: with a Plus 3, ADFS is the
+     * filing system after power-on, so `*TAPE` comes first.
+     */
+    fun runCommandOn(model: ElectronModel): String = if (model.hasPlus3) "*TAPE\n$runCommand" else runCommand
+
     companion object {
         /**
          * [file] as a tape. A BBC BASIC (.bas) or assembler (.asm) source is

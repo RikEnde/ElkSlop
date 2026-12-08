@@ -6,17 +6,18 @@ for it on the host. It has five modules:
 - `cpu`: a standalone NMOS 6502 CPU, all 256 opcodes, with a disassembler and
   the core of a debugger.
 - `electron`: the ULA, memory map, machine clock, and a headless `ElectronMachine`
-  that boots the real OS and BASIC ROMs.
+  that boots the real OS and BASIC ROMs, with the Plus 1 and Plus 3 expansions.
 - `debugger`: a Swing debugger window for any machine built on `cpu`.
 - `devkit`: cross-development. A BBC BASIC tokeniser, a 6502 assembler in
   the syntax of BASIC's inline assembler, and a writer for UEF tapes, so a
   program written in `programs/` loads on the Electron with `CHAIN` or `*LOAD`.
 - `desktop`: a JVM window (Swing) with keyboard, sound, paste-as-typing, a
-  cassette recorder and the debugger.
+  cassette recorder, disc drives, cartridges, a printer port and the debugger.
 
 The OS and BASIC ROMs are included (see [ROMs](#roms)), so it runs straight
-after cloning. So are some cassettes, including the Electron's Introductory
-Cassette (see [Tapes](#tapes)).
+after cloning, and so are the ROMs for the Plus 1 and Plus 3. So are some
+cassettes, including the Electron's Introductory Cassette (see [Tapes](#tapes)),
+and the Plus 3's Welcome disc (see [Models](#models)).
 
 ## Run it
 
@@ -63,13 +64,24 @@ too, for example `Elkslop.app/Contents/MacOS/Elkslop --scale 2`.
 Options:
 
 ```
---roms DIR          Directory with os.rom and basic.rom (default: built in)
+--model NAME        electron, plus1, plus3 or plus1+3: the Electron alone, or
+                    with a Plus 1, a Plus 3 or both (default: electron)
+--roms DIR          Directory with the ROMs (default: built in): os.rom and
+                    basic.rom; plus1.rom for the Plus 1, adfs.rom for the Plus 3
 --scale 1|2|3       Window size; 1 is 640 x 512 (default: 1)
 --no-sound          Disable audio output
 --tape FILE         Put a UEF cassette image in the recorder; a BASIC (.bas) or
                     assembler (.asm) source is built onto a tape first
 --run FILE          Put FILE in the recorder as --tape does, load and run its
                     program, with fast loading on
+--disc FILE         Put an ADFS disc image (.adf, or .adl for double-sided) in
+                    the Plus 3's drive 0
+--disc1 FILE        Put an ADFS disc image in drive 1
+--boot              Press SHIFT+BREAK once the machine has started, to boot the
+                    disc in drive 0
+--cartridge FILE    Put a ROM cartridge image in the Plus 1's front slot; a
+                    second --cartridge goes in the rear slot
+--printer FILE      Add what is sent to the Plus 1's printer port to FILE
 --type TEXT         Type TEXT after boot; \n starts a new line
 --screenshot FILE   Save a PNG of the window, then exit
 --disassemble A-B   Run without a window, then print the machine code from hex address
@@ -171,6 +183,50 @@ Stepping can stop in the middle of a frame; the screen shows the last whole
 frame until the machine finishes the next one. Lines above the PC are found by
 decoding forwards from a little way back, so after data they may be wrong; the
 lines from the PC on are always right.
+
+### Models
+
+The Electron runs alone by default. `--model`, or **Machine > Restart As**, adds
+Acorn's two expansions, which plug into the connector at the back:
+
+| `--model` | Machine |
+|---|---|
+| `electron` | The Electron alone (default) |
+| `plus1` | With a Plus 1: two cartridge slots, an analogue joystick port and a printer port |
+| `plus3` | With a Plus 3: a 3.5" disc drive with ADFS |
+| `plus1+3` | With both |
+
+Restart As starts a fresh machine, as switching it off and on would; the tape
+stays in the recorder and the discs stay in their drives. The title bar names
+the model.
+
+**Plus 3.** The **Disc** menu has two drives, each with Insert Disc...,
+New Blank Disc, Save Disc As..., Write Protect and Eject. Images are `.adf`
+(one side) or `.adl` (two sides). The title bar shows each drive's disc, and
+`[DISC]` while the motor runs. Changes go back to the image file when the motor
+stops. To boot the Welcome disc:
+
+```sh
+./run.sh --model plus3 --disc discs/welcome.adf --boot
+```
+
+ADFS ignores the disc when the machine is switched on, as if F were held down,
+and boots only on a later SHIFT+BREAK (Shift+F12); `--boot` presses it two
+seconds after start-up. Type `*MOUNT` before saving to a disc you didn't boot,
+and `*TAPE` to use the cassette (`--run` types that for you).
+[discs/README.md](discs/README.md) has more.
+
+**Plus 1.** The **Plus 1** menu puts a ROM image (8 to 32 KiB, one or two
+16 KiB pages) in the front or rear cartridge slot, which restarts the machine as
+plugging one in would. **Print to File...** appends whatever is sent to the
+printer (`VDU 2`, then `VDU 3` to stop) to a file of your choice, raw: BBC BASIC
+ends lines with a carriage return alone. **Joystick from Keys** turns the arrow
+keys into joystick 1 and Space into its fire button, shown as `[JOYSTICK]`; the
+keys no longer reach the keyboard while it's on. `ADVAL(1)` and `ADVAL(2)` read
+the stick (65280 left or up, 32768 centred, 0 right or down) and `ADVAL(0) AND 3`
+the fire buttons. The emulated Plus 1 has both joysticks and any position in
+between, but the keys only drive joystick 1 to its extremes; the printer is
+never busy.
 
 ### Keyboard
 
@@ -417,6 +473,15 @@ the CPU may access RAM, so those parts cannot be separated cleanly.
 - `UefTape.kt`: a cassette played from a UEF image.
 - `ElectronLabels.kt`: names for the OS entry points, the vectors and the ULA
   registers, for the disassembler and the debugger.
+- `ElectronModel.kt`: the four machines `--model` names.
+- `Expansion.kt`: what an expansion on the rear connector sees. The bus latches
+  each `&FE05` ROM page write for it, ANDs its data with the ULA's on paged ROM
+  and `&FC00-&FDFF` reads (the bus is open collector), and the clock ticks it.
+- `Plus1.kt`: the Plus 1's Expansion ROM (page 12), cartridge slots (pages 0-3),
+  ADC0844 joystick converter, status register and printer port at `&FC70-&FC72`.
+- `Plus3.kt`, `Wd1770.kt`, `Disc.kt`: the Plus 3's ADFS ROM (page 4), drive
+  latch at `&FCC0` and WD1770 at `&FCC4-&FCC7`, which ADFS polls (its interrupt
+  isn't wired), and ADFS disc images at single and double density.
 
 Video renders the last completed frame as 640 x 256 0xRRGGBB pixels via
 `ula.video.pixel()`, `copyFrame()` or `copyFrameInto()`. Sound exposes the
@@ -440,6 +505,13 @@ bars, checking each colour. It also loads the first program from both
 Introductory Cassettes through the OS and compares RAM with the file on the tape.
 Frames are written to `electron/build/test-frames/`. The boot tests skip with a
 message if the ROM files are missing; the tape tests fail.
+
+For the expansions, the tests read and write sectors through the 1770 at both
+densities, format a track, check the blank disc's free space map against ADFS's
+checksum, and decode the Plus 1's registers and ROM pages. On the real ROMs, each
+model boots and shows its banner, ADFS catalogues the Welcome disc, a program is
+saved to a blank disc and loaded back, BASIC reads the joysticks and prints to
+the printer port, and a cartridge's service ROM runs from either slot.
 
 ## Debugger module
 
@@ -512,6 +584,7 @@ and run BASIC and machine code from the devkit's tapes.
 - `KeyMapping.kt`, `TextTyper.kt`: host key mappings, and the typist behind
   paste-as-typing and the Keys menu (each key held for 3 frames, released for 3,
   with a longer pause after RETURN; modifiers go down two frames before the last key).
+- `DiscFile.kt`: reads and writes `.adf` and `.adl` disc images.
 - `TapeFile.kt`: reads UEF images, gzipped or plain. `Cassette.kt` builds a
   BASIC or assembler source onto a tape with the `devkit`, for Insert Tape,
   `--tape` and `--run`, and knows what to type to run it.
@@ -530,8 +603,9 @@ CTRL stays held through a CTRL + BREAK reset, that the Natural layout keeps ever
 symbol however fast the keys roll over, that tape images load gzipped or
 plain, that Fast Loading loads a whole program quickly and speeds up only while a
 tape is playing, that `--disassemble` and `--break` parse and run (stopping in
-the OS's IRQ handler), that programs built from source load and run, and that the
-icon renders.
+the OS's IRQ handler), that programs built from source load and run, that the
+icon renders, that `--model` and the disc, cartridge and printer options parse
+and work, and that `--boot` boots the Welcome disc.
 
 ## License
 
@@ -539,8 +613,9 @@ Elkslop is licensed under the [BSD 3-Clause License](LICENSE). Third-party files
 keep their own licenses: the CPU test fixtures (MIT and GPL-3.0-or-later) and
 the Gradle wrapper (Apache-2.0). The ULA follows MAME's BSD-3-Clause Electron
 driver, credited in [NOTICE](NOTICE). Source files carry SPDX headers, and
-[REUSE.toml](REUSE.toml) covers files that can't. The two ROM images in `roms/`
-and the cassette images in `tapes/` are © Acorn and included without a licence
+[REUSE.toml](REUSE.toml) covers files that can't. The ROM images in `roms/`, the
+cassette images in `tapes/` and the disc image in `discs/` are © Acorn (and
+Acornsoft) and included without a licence
 (see [LICENSES/LicenseRef-Acorn-ROM.txt](LICENSES/LicenseRef-Acorn-ROM.txt)); the
 ROM source reconstructions are not distributed.
 
@@ -581,6 +656,10 @@ not covered by Elkslop's licence (see [License](#license)).
   (`orig/elk100.rom`, SHA-256 `efc902c0...8350`).
 - `basic.rom` comes from the
   [Elkulator distribution](https://elkulator.acornelectron.co.uk/ElkulatorV1.0Win.zip).
+
+`plus1.rom` (the Plus 1's 4 KiB Expansion ROM 1.00) and `adfs.rom` (ADFS 1.00,
+16 KiB) come from Elkulator's Linux distribution. They are read only when a model
+needs them, and `--roms DIR` looks for them in DIR too.
 
 Elkulator's OS ROM also works, but was dumped through a running Electron and
 has I/O register values in 48 places in `&FC00-&FEFF`, which garble the hidden
