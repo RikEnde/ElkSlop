@@ -5,11 +5,17 @@ package elkslop.desktop
 
 import elkslop.debugger.DebugSession
 import elkslop.debugger.DebugTarget
+import elkslop.electron.Cartridge
+import elkslop.electron.Disc
 import elkslop.electron.ElectronClock
 import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronMachine
 import elkslop.electron.UefTape
 import elkslop.electron.UlaVideo
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
@@ -21,9 +27,15 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * without sound, the thread sleeps to match emulated time to wall time. With
  * [fastTape] on, it runs flat out while the machine reads a tape, so software
  * still sees the real timing and can't tell.
+ *
+ * The cassette, discs, cartridges and printer stay when the machine is
+ * switched off and on, or for another model; a model without the Plus 3 or
+ * Plus 1 just doesn't see them. A disc inserted from a file is saved back to it
+ * when the drive motor stops after writing, when it is ejected, and when the
+ * emulator stops.
  */
 class Emulator(
-    private val createMachine: () -> ElectronMachine,
+    private var createMachine: () -> ElectronMachine,
     private val soundEnabled: Boolean,
     private val listener: Listener,
 ) {
@@ -45,18 +57,38 @@ class Emulator(
 
         /** Called on the emulation thread when the debugger stops the machine. */
         fun debuggerStopped() {}
+
+        /** Called on the emulation thread when the disc drive motor starts or stops. */
+        fun discMotorChanged(on: Boolean) {}
+
+        /** Called on the emulation thread when a changed disc couldn't be written back to [file]; it stays in, unsaved. */
+        fun discSaveFailed(drive: Int, file: File, error: IOException) {}
+
+        /** Called on the emulation thread when the printer file can't be written; printing stops. */
+        fun printerFailed(file: File, error: IOException) {}
     }
+
+    /** A disc in a drive, and the file it is saved to, if any. */
+    private class Slot(val disc: Disc, var file: File?, var saved: Long)
 
     private val commands = ConcurrentLinkedQueue<(ElectronMachine) -> Unit>()
     private val frameLock = Any()
     private val published = IntArray(UlaVideo.WIDTH * UlaVideo.HEIGHT)
     private val typer = TextTyper()
     private val natural = NaturalKeyboard()
-    private var machine = createMachine().also { it.reset() }
+    private var tape: UefTape? = null
+    private val slots = arrayOfNulls<Slot>(2)
+    private val cartridges = arrayOfNulls<Cartridge>(2)
+    private var printer: OutputStream? = null
+    private var printerFile: File? = null
+    private var machine = createMachine().also {
+        attachMedia(it)
+        it.reset()
+    }
     private var thread: Thread? = null
     private var capsLockLed: Boolean? = null
     private var motorRunning = false
-    private var tape: UefTape? = null
+    private var discMotor = false
 
     /** Breakpoints, stepping and snapshots; only the emulation thread touches it. */
     private val debug = DebugSession({ machine.bus.peek(it) })
@@ -95,6 +127,9 @@ class Emulator(
         running = false
         thread?.join(1000)
         thread = null
+        for (drive in slots.indices) saveDisc(drive)
+        printer?.close()
+        printer = null
     }
 
     /** Run [command] on the emulation thread before the next frame. */
@@ -116,10 +151,11 @@ class Emulator(
 
     /**
      * BREAK with [modifier] held, as the OS reads it while restarting:
-     * CONTROL gives a hard reset (memory cleared), SHIFT an autoboot.
+     * CONTROL gives a hard reset (memory cleared), SHIFT an autoboot. It
+     * waits [delayFrames] first: ADFS only boots on a BREAK after power-on.
      */
-    fun pressBreakWith(modifier: ElectronKey) = post {
-        typer.enqueueChord(listOf(modifier), holdFrames = MODIFIER_BREAK_FRAMES) { machine -> machine.reset() }
+    fun pressBreakWith(modifier: ElectronKey, delayFrames: Int = 0) = post {
+        typer.enqueueChord(listOf(modifier), holdFrames = MODIFIER_BREAK_FRAMES, delayFrames = delayFrames) { machine -> machine.reset() }
     }
 
     /** Press keys together briefly, for keys a menu click can't hold down. */
@@ -128,16 +164,34 @@ class Emulator(
     /** Set or clear a breakpoint, as for --break; the debugger window has [debugTarget]. */
     fun setBreakpoint(address: Int, on: Boolean) = debugTarget.setBreakpoint(address, on)
 
-    /** Switch off and on: fresh RAM, ULA power-on state, and cold OS start. */
-    fun powerCycle() = post {
-        typer.cancel(it)
+    /** Switch off and on: fresh RAM, ULA power-on state, and cold OS start. The media stay. */
+    fun powerCycle() = post { restart(it) }
+
+    /** Switch off, and on again as the machine [createMachine] makes, such as another model. The media stay. */
+    fun changeMachine(createMachine: () -> ElectronMachine) = post {
+        this.createMachine = createMachine
+        restart(it)
+    }
+
+    private fun restart(old: ElectronMachine) {
+        typer.cancel(old)
         natural.reset()
         preparedFrame = -1
         machine = createMachine().also { fresh ->
+            attachMedia(fresh)
             fresh.reset()
-            fresh.ula.cassette.port = tape // The cassette stays in the recorder.
         }
         paused = false
+    }
+
+    /** Puts the cassette, discs, cartridges and printer into [fresh], as far as it has the hardware for them. */
+    private fun attachMedia(fresh: ElectronMachine) {
+        fresh.ula.cassette.port = tape
+        for (drive in slots.indices) fresh.plus3?.fdc?.drives?.get(drive)?.disc = slots[drive]?.disc
+        fresh.plus1?.let { plus1 ->
+            cartridges.copyInto(plus1.cartridges)
+            plus1.printer = { byte -> print(byte) }
+        }
     }
 
     /** Put a cassette in the recorder, wound to its start. */
@@ -152,6 +206,118 @@ class Emulator(
     }
 
     fun rewindTape() = post { tape?.rewind() }
+
+    /** Put [disc] in the Plus 3's drive 0 or 1; if [file] is given, changes are saved to it. */
+    fun insertDisc(drive: Int, disc: Disc, file: File?) = post {
+        saveDisc(drive)
+        slots[drive] = Slot(disc, file, disc.changes)
+        it.plus3?.fdc?.drives?.get(drive)?.disc = disc
+    }
+
+    fun ejectDisc(drive: Int) = post {
+        saveDisc(drive)
+        slots[drive] = null
+        it.plus3?.fdc?.drives?.get(drive)?.disc = null
+    }
+
+    fun setWriteProtected(drive: Int, on: Boolean) = post { slots[drive]?.disc?.writeProtected = on }
+
+    /**
+     * Write the disc in [drive] to [file], and save later changes there too.
+     * [done] gets null, or the error, on the emulation thread.
+     */
+    fun saveDiscAs(drive: Int, file: File, done: (IOException?) -> Unit) = post {
+        val slot = slots[drive]
+        if (slot == null) {
+            done(IOException("There is no disc in drive $drive."))
+            return@post
+        }
+        try {
+            DiscFile.save(slot.disc, file)
+            slot.file = file
+            slot.saved = slot.disc.changes
+            done(null)
+        } catch (e: IOException) {
+            done(e)
+        }
+    }
+
+    /** Writes a changed disc back to its file. */
+    private fun saveDisc(drive: Int) {
+        val slot = slots[drive] ?: return
+        val file = slot.file ?: return
+        if (slot.disc.changes == slot.saved) return
+        slot.saved = slot.disc.changes
+        try {
+            DiscFile.save(slot.disc, file)
+        } catch (e: IOException) {
+            // Don't keep failing: the disc stays in, and Save Disc As can still save it.
+            slot.file = null
+            listener.discSaveFailed(drive, file, e)
+        }
+    }
+
+    /**
+     * Plug [cartridge] into the Plus 1's front (0) or rear (1) slot, or empty
+     * it with null. Cartridges go in with the power off, so the machine
+     * restarts, and the OS finds the ROMs in it.
+     */
+    fun insertCartridge(slot: Int, cartridge: Cartridge?) = post {
+        cartridges[slot] = cartridge
+        restart(it)
+    }
+
+    /**
+     * Send the Plus 1's printer output to the end of [file], or nowhere with
+     * null. [done] gets null, or the error opening it, on the emulation thread.
+     */
+    fun setPrinter(file: File?, done: (IOException?) -> Unit = {}) = post {
+        printer?.close()
+        printer = null
+        printerFile = null
+        if (file == null) {
+            done(null)
+            return@post
+        }
+        try {
+            file.absoluteFile.parentFile?.mkdirs()
+            printer = FileOutputStream(file, true)
+            printerFile = file
+            done(null)
+        } catch (e: IOException) {
+            done(e)
+        }
+    }
+
+    private fun print(byte: Int) {
+        val out = printer ?: return
+        try {
+            out.write(byte)
+        } catch (e: IOException) {
+            printer = null
+            runCatching { out.close() }
+            printerFile?.let { listener.printerFailed(it, e) }
+            printerFile = null
+        }
+    }
+
+    /**
+     * Joystick 1 on the Plus 1: [x] and [y] are -1, 0 or 1 (left or up is -1),
+     * held at the end of their travel as a digital stick would.
+     */
+    fun joystick(x: Int, y: Int, fire: Boolean) = post {
+        val stick = it.plus1?.joysticks?.get(0) ?: return@post
+        stick.x = travel(-x)
+        stick.y = travel(-y)
+        stick.fire = fire
+    }
+
+    /** -1, 0 or 1 to 0, centre or 255: Acorn's sticks read highest to the left and top. */
+    private fun travel(direction: Int): Int = when {
+        direction < 0 -> 0
+        direction > 0 -> 0xFF
+        else -> 0x80
+    }
 
     /** Characters the Electron cannot type are skipped and returned. */
     fun type(text: String, delayFrames: Int = 0): Set<Char> {
@@ -265,6 +431,13 @@ class Emulator(
         if (motor != motorRunning) {
             motorRunning = motor
             listener.motorChanged(motor)
+        }
+        val discs = machine.plus3?.fdc?.motorOn == true
+        if (discs != discMotor) {
+            discMotor = discs
+            listener.discMotorChanged(discs)
+            // The head unloads when the motor stops: a good moment to save what was written.
+            if (!discs) for (drive in slots.indices) saveDisc(drive)
         }
         if (machine.cpu.halted) {
             // Like the real machine, a jammed CPU leaves the display running and

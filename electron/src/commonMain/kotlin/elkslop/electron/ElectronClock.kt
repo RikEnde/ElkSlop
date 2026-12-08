@@ -11,11 +11,15 @@ class ElectronClock(private val ula: ElectronUla) {
     var ticks: Long = 0
         private set
 
+    /** Expansions that keep time, ticked with the ULA. */
+    internal var expansions: Array<Expansion> = emptyArray()
+
     /** Advance peripherals without executing the CPU (also useful in tests). */
     fun advance(count: Int) {
         require(count >= 0)
         repeat(count) {
             ula.tick()
+            for (expansion in expansions) expansion.tick()
             ticks++
         }
     }

@@ -27,10 +27,10 @@ kotlin {
 }
 
 // The ROMs go in the jar, so the emulator runs from any directory (--roms DIR
-// still overrides them). Only the two the emulator needs: roms/ may hold others.
+// still overrides them). Only the ones the models need: roms/ may hold others.
 val romResources = tasks.register<Sync>("romResources") {
     from(rootProject.file("roms")) {
-        include("os.rom", "basic.rom")
+        include("os.rom", "basic.rom", "plus1.rom", "adfs.rom")
         into("elkslop/roms")
     }
     into(layout.buildDirectory.dir("generated/romResources"))
@@ -75,6 +75,11 @@ val packageInputSync = tasks.register<Sync>("packageInput") {
     from(rootProject.file("tapes")) {
         include("README.md", "intro-english.uef", "intro-german.uef", "peeko-english.uef")
         into("tapes")
+    }
+    // And the Plus 3's Welcome disc, where Insert Disc opens.
+    from(rootProject.file("discs")) {
+        include("README.md", "welcome.adf")
+        into("discs")
     }
     into(packageInput)
 }

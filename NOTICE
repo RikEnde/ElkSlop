@@ -8,6 +8,10 @@ The Acorn Electron ROM images (roms/os.rom, roms/basic.rom) are copyright Acorn
 Computers Ltd and are included without a licence; they are not covered by the
 BSD License. See LICENSES/LicenseRef-Acorn-ROM.txt.
 
+The Plus 1 and Plus 3 ROM images (roms/plus1.rom, the Expansion ROM, and
+roms/adfs.rom, ADFS 1.00) and the Plus 3 Welcome disc (discs/welcome.adf) are
+copyright Acorn Computers Ltd and are included on the same terms.
+
 The cassette images (tapes/*.uef) are copyright Acorn Computers Ltd and Acornsoft
 and are included on the same terms. See tapes/README.md.
 
@@ -51,6 +55,22 @@ which use the same BSD 3-Clause License as Elkslop:
   CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
   ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
   POSSIBILITY OF SUCH DAMAGE.
+
+The Plus 1 and Plus 3 (Plus1.kt, Plus3.kt, Expansion.kt) follow MAME's
+Electron expansion devices (src/devices/bus/electron/exp.cpp, plus1.cpp,
+plus3.cpp; copyright-holders: Nigel Barnes) and its ADC0844 device
+(src/devices/machine/adc0844.cpp; copyright-holders: Dirk Best), all under the
+BSD 3-Clause License above.
+
+------------------------------------------------------------------------------
+Beebslop and Arcslop
+
+electron/.../Wd1770.kt and Disc.kt are adapted from Beebslop's
+(https://github.com/RikEnde/Beebslop), Copyright 2026 The Beebslop contributors,
+whose Wd1770.kt is in turn adapted from the WD1772 disc controller of Arcslop
+(https://github.com/RikEnde/arcslop), Copyright 2026 The Arcslop contributors.
+Both use the same BSD 3-Clause License. The --model option and the Restart As
+menu follow theirs.
 
 ------------------------------------------------------------------------------
 Test fixtures (cpu/src/jvmTest/resources/reference/), used only by tests and

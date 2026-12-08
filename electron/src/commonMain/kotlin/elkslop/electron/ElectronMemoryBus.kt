@@ -8,7 +8,12 @@ import elkslop.cpu.MemoryBus
 /** Reads of write-only ULA registers differ between board revisions. */
 enum class UlaReadback { ISSUE_4_OS_ROM, ISSUE_6_FE }
 
-/** Stock Electron address decoding, including the keyboard in sideways ROM space. */
+/**
+ * Electron address decoding, including the keyboard in sideways ROM space, and
+ * the [expansions] on its expansion connector. Paged ROM reads and FRED and
+ * JIM (`&FC00-&FDFF`) go to the expansions as well, and the bus ANDs what they
+ * return, as MAME's Electron does.
+ */
 class ElectronMemoryBus(
     val ram: ByteArray,
     osRom: ByteArray,
@@ -17,10 +22,19 @@ class ElectronMemoryBus(
     val clock: ElectronClock,
     val keyboard: KeyboardMatrix,
     private val readback: UlaReadback = UlaReadback.ISSUE_6_FE,
+    private val expansions: List<Expansion> = emptyList(),
 ) : MemoryBus {
     private val os = osRom.copyOf()
     private val basic = basicRom.copyOf()
     private val sideways = arrayOfNulls<ByteArray>(16)
+
+    /**
+     * The ROM page the expansions have latched: they take each write to `&FE05`
+     * with the top four bits clear, unlike the ULA, which keeps its own pages
+     * 8-11 selected until software selects 12-15 first.
+     */
+    var expansionPage: Int = 0
+        private set
 
     init {
         require(ram.size == 0x8000) { "RAM must be 32 KiB" }
@@ -45,8 +59,12 @@ class ElectronMemoryBus(
         advanceForAccess(location)
         when (location) {
             in 0x0000..0x7FFF -> ram[location] = value.toByte()
-            in 0xFE00..0xFEFF -> ula.writeRegister(location, value)
-            // ROM, absent expansion slots, FRED and JIM ignore writes.
+            in 0xFC00..0xFDFF -> for (expansion in expansions) expansion.writeIo(location, value)
+            in 0xFE00..0xFEFF -> {
+                ula.writeRegister(location, value)
+                if (location and 0x0F == 0x05 && value and 0xF0 == 0) expansionPage = value and 0x0F
+            }
+            // ROM ignores writes.
         }
     }
 
@@ -55,12 +73,22 @@ class ElectronMemoryBus(
 
     private fun readMapped(address: Int, sideEffects: Boolean): Int = when (address) {
         in 0x0000..0x7FFF -> ram[address].toInt() and 0xFF
-        in 0x8000..0xBFFF -> when (ula.romPage) {
-            8, 9 -> keyboard.read(address)
-            10, 11 -> basic[address and 0x3FFF].toInt() and 0xFF
-            else -> sideways[ula.romPage]?.get(address and 0x3FFF)?.toInt()?.and(0xFF) ?: 0xFF
+        in 0x8000..0xBFFF -> {
+            var data = when (ula.romPage) {
+                8, 9 -> keyboard.read(address)
+                10, 11 -> basic[address and 0x3FFF].toInt() and 0xFF
+                else -> sideways[ula.romPage]?.get(address and 0x3FFF)?.toInt()?.and(0xFF) ?: 0xFF
+            }
+            for (expansion in expansions) data = data and expansion.readPaged(expansionPage, address)
+            data
         }
-        in 0xFC00..0xFDFF -> 0xFF
+        in 0xFC00..0xFDFF -> {
+            var data = 0xFF
+            for (expansion in expansions) {
+                data = data and if (sideEffects) expansion.readIo(address) else expansion.peekIo(address)
+            }
+            data
+        }
         in 0xFE00..0xFEFF -> {
             val unmapped = if (readback == UlaReadback.ISSUE_6_FE) 0xFE else os[address and 0x3FFF].toInt() and 0xFF
             if (sideEffects) ula.readRegister(address, unmapped) else ula.peekRegister(address, unmapped)

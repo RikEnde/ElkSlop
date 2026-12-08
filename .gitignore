@@ -6,16 +6,23 @@
 .idea/
 *.iml
 .DS_Store
-# Track only the two ROMs the emulator needs; other images (backups,
-# alternative dumps) stay local.
+# Track only the ROMs the emulator needs (the Electron's two, the Plus 1's
+# and the Plus 3's ADFS); other images (backups, alternative dumps) stay local.
 roms/*
 !roms/os.rom
 !roms/basic.rom
+!roms/plus1.rom
+!roms/adfs.rom
 tapes/*
 !tapes/intro-english.uef
 !tapes/intro-german.uef
 !tapes/peeko-english.uef
 !tapes/README.md
+
+# Your own disc images stay local, like the discs you save from the emulator.
+discs/*
+!discs/welcome.adf
+!discs/README.md
 
 # Third-party ROM source reconstructions: no licence, so kept locally for
 # reference and never published. Only our README about them is tracked.
