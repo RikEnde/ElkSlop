@@ -198,7 +198,8 @@ Acorn's two expansions, which plug into the connector at the back:
 
 Restart As starts a fresh machine, as switching it off and on would; the tape
 stays in the recorder and the discs stay in their drives. The title bar names
-the model.
+the model. Inserting a disc or cartridge, printing, or the keyboard joystick on a
+machine without the expansion offers to restart with it added.
 
 **Plus 3.** The **Disc** menu has two drives, each with Insert Disc...,
 New Blank Disc, Save Disc As..., Write Protect and Eject. Images are `.adf`
@@ -488,9 +489,11 @@ Video renders the last completed frame as 640 x 256 0xRRGGBB pixels via
 speaker's one-bit level, and `ula.sound.startSampling(rate)` resamples it into
 audio samples for a host to play. The cassette works on decoded bits through
 `CassettePort`, and `UefTape` plays a UEF image through it, moving only while the
-motor runs. It takes plain UEF bytes, so hosts unpack gzipped images themselves.
-It does not demodulate analog audio. Saving to tape isn't implemented: `SAVE`
-runs, but nothing records the output.
+motor runs. It records too: while the ULA writes, each bit overwrites the tape
+from its position, and `toUef()` turns the tape back into a UEF image (bytes,
+carrier and gaps as `&0100`, `&0110` and `&0112` chunks). It reads and writes
+plain UEF bytes, so hosts gzip and unpack images themselves. It does not
+demodulate analog audio.
 
 Known simplifications: whole-line 312/313 frames rather than PAL half-line sync;
 interrupts are sampled at instruction boundaries; display-end timing is at the
@@ -502,7 +505,9 @@ chunk type. `jvmTest` also boots the ROMs and checks the start-up banner and
 prompt by matching screen RAM against the OS font. It types `PRINT 6*7` and
 expects `42`, runs an undocumented opcode from BASIC, and draws MODE 2 colour
 bars, checking each colour. It also loads the first program from both
-Introductory Cassettes through the OS and compares RAM with the file on the tape.
+Introductory Cassettes through the OS and compares RAM with the file on the tape,
+and saves a program to a blank tape, then loads it back on a fresh machine
+through a UEF image.
 Frames are written to `electron/build/test-frames/`. The boot tests skip with a
 message if the ROM files are missing; the tape tests fail.
 
@@ -690,5 +695,15 @@ that loads at normal speed should load the same way.
 The title bar shows the tape's name, `[FAST]` when Fast Loading is on, and
 `[MOTOR]` while the tape is moving. **Tape > Rewind** winds back to the start;
 there is no fast forward.
+
+To save a program, choose **Tape > New Blank Tape**, type `SAVE "NAME"`, and
+press RETURN when the OS asks you to press RECORD. When the motor stops,
+choose **Tape > Save Tape As...** to write the tape to a gzipped `.uef` file.
+The recording lives in memory until then, and isn't saved automatically, so
+save again after recording more. You can also record onto a tape you've
+inserted: recording starts at the tape's position and overwrites what was
+there, and the file it came from only changes when you save it. Fast Loading
+speeds up recording too. With a Plus 3, type `*TAPE` first, or `SAVE` goes to
+the disc.
 Other `.uef` files work too, gzipped or plain, if they use the common chunks.
 Tapes that rely on security cycles or other protection tricks may not load.

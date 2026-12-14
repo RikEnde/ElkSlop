@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * through [post], and read video through [copyFrame]. With sound on, the
  * blocking audio device sets the pace (its sample clock is the master clock);
  * without sound, the thread sleeps to match emulated time to wall time. With
- * [fastTape] on, it runs flat out while the machine reads a tape, so software
+ * [fastTape] on, it runs flat out while the machine reads or records a tape, so software
  * still sees the real timing and can't tell.
  *
  * The cassette, discs, cartridges and printer stay when the machine is
@@ -207,6 +207,9 @@ class Emulator(
 
     fun rewindTape() = post { tape?.rewind() }
 
+    /** Hands [receive] the tape in the recorder as a UEF image, or null if there's none; it is called on the emulator thread. */
+    fun exportTape(receive: (ByteArray?) -> Unit) = post { receive(tape?.toUef()) }
+
     /** Put [disc] in the Plus 3's drive 0 or 1; if [file] is given, changes are saved to it. */
     fun insertDisc(drive: Int, disc: Disc, file: File?) = post {
         saveDisc(drive)
@@ -369,7 +372,7 @@ class Emulator(
                 }
 
                 val count = machine.ula.sound.drainSamples(samples)
-                if (fastTape && readingTape()) {
+                if (fastTape && tapeMoving()) {
                     paceStart = System.nanoTime()
                     paceTicks = 0
                 } else if (audio != null) {
@@ -392,8 +395,11 @@ class Emulator(
         }
     }
 
-    /** Past the end of the tape there's nothing to hurry towards. */
-    private fun readingTape() = machine.ula.cassette.receiving && tape?.atEnd == false
+    /** The tape is being read or recorded; past the end of a tape being read, there's nothing to hurry towards. */
+    private fun tapeMoving(): Boolean {
+        val cassette = machine.ula.cassette
+        return tape != null && (cassette.transmitting || cassette.receiving && tape?.atEnd == false)
+    }
 
     /**
      * Runs until the ULA completes a frame, or until the debugger stops the

@@ -72,6 +72,10 @@ whose Wd1770.kt is in turn adapted from the WD1772 disc controller of Arcslop
 Both use the same BSD 3-Clause License. The --model option and the Restart As
 menu follow theirs.
 
+Recording and UEF export in electron/.../UefTape.kt, and New Blank Tape and
+Save Tape As in the desktop, come from Beebslop's Tape.kt, which was itself
+adapted from Elkslop's UefTape.
+
 ------------------------------------------------------------------------------
 Test fixtures (cpu/src/jvmTest/resources/reference/), used only by tests and
 not included in any built library:

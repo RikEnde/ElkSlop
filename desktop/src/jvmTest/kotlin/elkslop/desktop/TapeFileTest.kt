@@ -29,6 +29,22 @@ class TapeFileTest {
     }
 
     @Test
+    fun savesGzippedImagesThatLoadBack() {
+        val tape = TapeFile.load(gzipped)
+        val saved = File.createTempFile("elkslop", ".uef")
+        try {
+            TapeFile.save(tape, saved)
+            val bytes = saved.readBytes()
+            assertTrue(bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte(), "gzipped")
+            val copy = TapeFile.load(saved)
+            assertEquals(tape.length, copy.length)
+            assertTrue((0 until tape.length).all { tape.readBit() == copy.readBit() }, "the same bits")
+        } finally {
+            saved.delete()
+        }
+    }
+
+    @Test
     fun reportsFilesThatAreNotTapes() {
         val junk = File.createTempFile("elkslop", ".uef")
         try {

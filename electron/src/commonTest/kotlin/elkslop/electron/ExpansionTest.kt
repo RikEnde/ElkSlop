@@ -11,6 +11,17 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ExpansionTest {
+    // ------------------------------------------------------------ models
+
+    @Test
+    fun addingAnExpansionKeepsTheOther() {
+        assertEquals(ElectronModel.PLUS_1, ElectronModel.ELECTRON.adding(plus1 = true))
+        assertEquals(ElectronModel.PLUS_3, ElectronModel.ELECTRON.adding(plus3 = true))
+        assertEquals(ElectronModel.PLUS_1_PLUS_3, ElectronModel.PLUS_3.adding(plus1 = true))
+        assertEquals(ElectronModel.PLUS_1_PLUS_3, ElectronModel.PLUS_1.adding(plus3 = true))
+        assertEquals(ElectronModel.PLUS_1, ElectronModel.PLUS_1.adding(plus1 = true))
+    }
+
     // ------------------------------------------------------------ discs
 
     @Test
