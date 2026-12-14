@@ -123,4 +123,75 @@ class UefTapeTest {
         repeat(UlaCassette.BIT_TICKS * 2) { ula.tick() }
         assertEquals(5, tape.position)
     }
+
+    private fun UefTape.record(bits: String) = bits.forEach {
+        writeBit(when (it) { '0' -> TapeBit.ZERO; '1' -> TapeBit.ONE; else -> TapeBit.SILENCE })
+    }
+
+    @Test
+    fun recordingLengthensABlankTape() {
+        val tape = UefTape.blank()
+        assertTrue(tape.atEnd)
+        tape.record("110.")
+        assertEquals(4, tape.length)
+        assertEquals(4, tape.position)
+        tape.rewind()
+        assertEquals("110.", tape.play())
+    }
+
+    @Test
+    fun recordingOverwritesFromThePosition() {
+        val tape = tape(chunk(0x0110, 12, 0)) // Six 1s.
+        repeat(2) { tape.readBit() }
+        tape.record("00")
+        assertEquals(6, tape.length)
+        tape.rewind()
+        assertEquals("110011", tape.play())
+    }
+
+    @Test
+    fun exportGivesBackTheSameBits() {
+        val tape = UefTape.blank()
+        // Carrier, two framed bytes, silence, stray bits that aren't a byte, carrier.
+        val bits = "1".repeat(40) + "0" + "10100000" + "1" + "0" + "11111111" + "1" + ".".repeat(30) + "000" + "11"
+        tape.record(bits)
+        val image = tape.toUef()
+        val copy = UefTape.parse(image)
+        assertEquals(bits, copy.play())
+        // Bytes become a &0100 chunk, carrier &0110 and silence &0112.
+        val ids = buildList {
+            var offset = 12
+            while (offset < image.size) {
+                add((image[offset].toInt() and 0xFF) or ((image[offset + 1].toInt() and 0xFF) shl 8))
+                offset += 6 + (image[offset + 2].toInt() and 0xFF) + ((image[offset + 3].toInt() and 0xFF) shl 8)
+            }
+        }
+        assertEquals(listOf(0x0110, 0x0100, 0x0112, 0x0102, 0x0110), ids)
+    }
+
+    @Test
+    fun longRunsSplitAcrossChunks() {
+        val tape = UefTape.blank()
+        tape.record("1".repeat(40_000) + ".".repeat(40_000))
+        val copy = UefTape.parse(tape.toUef())
+        assertEquals(80_000, copy.length)
+        assertEquals(TapeBit.ONE, copy.readBit())
+    }
+
+    @Test
+    fun ulaRecordsCarrierThenFramedBytes() {
+        val ula = ElectronUla(ByteArray(0x8000))
+        val tape = UefTape.blank()
+        ula.cassette.port = tape
+        ula.writeRegister(0xFE07, 0x44) // Motor on, cassette output.
+        repeat(UlaCassette.BIT_TICKS * 3) { ula.tick() }
+        ula.writeRegister(0xFE04, 0x5A)
+        repeat(UlaCassette.BIT_TICKS * 10) { ula.tick() }
+        assertTrue(ula.interrupts.pending and UlaInterrupt.TRANSMIT_EMPTY != 0)
+        ula.writeRegister(0xFE07, 0x04) // Motor off: the tape stops.
+        repeat(UlaCassette.BIT_TICKS * 3) { ula.tick() }
+        assertEquals(13, tape.length)
+        tape.rewind()
+        assertEquals("111" + "0" + "01011010" + "1", tape.play())
+    }
 }

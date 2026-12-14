@@ -34,6 +34,9 @@ class UlaCassette internal constructor(private val interrupts: UlaInterrupts) {
     /** The motor is running and the ULA is listening to the tape. */
     val receiving: Boolean get() = motorRunning && mode == 0
 
+    /** The motor is running and the ULA is writing to the tape. */
+    val transmitting: Boolean get() = motorRunning && mode == 2
+
     private var bitTicks = 0
     private var receiveIndex = -1
     private var received = 0

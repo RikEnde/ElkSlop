@@ -30,6 +30,10 @@ enum class ElectronModel(val title: String, val hasPlus1: Boolean, val hasPlus3:
         PLUS_1_PLUS_3 -> "plus1+3"
     }
 
+    /** This model with a Plus 1 and/or a Plus 3 added; expansions it has stay. */
+    fun adding(plus1: Boolean = false, plus3: Boolean = false): ElectronModel =
+        entries.first { it.hasPlus1 == (hasPlus1 || plus1) && it.hasPlus3 == (hasPlus3 || plus3) }
+
     companion object {
         val DEFAULT = ELECTRON
 

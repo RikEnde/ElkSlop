@@ -8,6 +8,7 @@ import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronLabels
 import elkslop.electron.Disc
 import elkslop.electron.ElectronModel
+import elkslop.electron.UefTape
 import java.awt.BorderLayout
 import java.awt.FileDialog
 import java.awt.Toolkit
@@ -61,8 +62,6 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     private val cartridgeNames = arrayOfNulls<String>(2)
     private var printerName: String? = null
     @Volatile private var discMotor = false
-    private lateinit var discMenu: JMenu
-    private lateinit var plus1Menu: JMenu
     private lateinit var joystickItem: JCheckBoxMenuItem
     private val modelItems = HashMap<ElectronModel, JRadioButtonMenuItem>()
     private val writeProtectItems = Array(2) { JCheckBoxMenuItem("Write Protect") }
@@ -315,6 +314,13 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         add(createKeysMenu())
         add(JMenu("Tape").apply {
             add(item("Insert Tape...", shortcut(KeyEvent.VK_O)) { chooseTape() })
+            add(item("New Blank Tape", null) {
+                emulator.insertTape(UefTape.blank())
+                tapeName = BLANK_TAPE
+                updateTitle()
+            })
+            add(item("Save Tape As...", shortcut(KeyEvent.VK_S)) { saveTape() })
+            addSeparator()
             add(item("Rewind", null) { emulator.rewindTape() })
             add(item("Eject", null) {
                 emulator.ejectTape()
@@ -323,7 +329,7 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             })
             addSeparator()
             fastLoadingItem = JCheckBoxMenuItem("Fast Loading").apply {
-                toolTipText = "Run flat out while the machine reads a tape, instead of at 1200 baud"
+                toolTipText = "Run flat out while the machine reads or records a tape, instead of at 1200 baud"
                 addActionListener {
                     emulator.fastTape = isSelected
                     updateTitle()
@@ -332,11 +338,10 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             add(fastLoadingItem)
         })
         add(JMenu("Disc").apply {
-            discMenu = this
             for (drive in 0..1) add(createDriveMenu(drive))
         })
         add(createPlus1Menu())
-        updateExpansionMenus()
+        updatePlus1Menu()
         add(JMenu("Debug").apply {
             add(item("Debugger...", shortcut(KeyEvent.VK_D)) { debuggerWindow.show() })
             add(item("Break into Debugger", null) {
@@ -365,10 +370,12 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
 
     /** One of the Plus 3's two drives. */
     private fun createDriveMenu(drive: Int) = JMenu("Drive $drive").apply {
-        add(item("Insert Disc...", if (drive == 0) shortcut(KeyEvent.VK_K) else null) { chooseDisc(drive) })
+        add(item("Insert Disc...", if (drive == 0) shortcut(KeyEvent.VK_K) else null) {
+            if (needs("Insert Disc", plus3 = true)) chooseDisc(drive)
+        })
         add(JMenu("New Blank Disc").apply {
-            add(item("ADFS M, Single-Sided (.adf)", null) { insertBlank(drive, 1) })
-            add(item("ADFS L, Double-Sided (.adl)", null) { insertBlank(drive, 2) })
+            add(item("ADFS M, Single-Sided (.adf)", null) { if (needs("New Blank Disc", plus3 = true)) insertBlank(drive, 1) })
+            add(item("ADFS L, Double-Sided (.adl)", null) { if (needs("New Blank Disc", plus3 = true)) insertBlank(drive, 2) })
         })
         add(item("Save Disc As...", null) { saveDisc(drive) })
         addSeparator()
@@ -384,20 +391,20 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     }
 
     private fun createPlus1Menu() = JMenu("Plus 1").apply {
-        plus1Menu = this
         for ((slot, name) in listOf("Front Slot", "Rear Slot").withIndex()) {
             add(JMenu(name).apply {
-                add(item("Insert Cartridge...", null) { chooseCartridge(slot) })
+                add(item("Insert Cartridge...", null) { if (needs("Insert Cartridge", plus1 = true)) chooseCartridge(slot) })
                 add(removeCartridgeItems[slot])
             })
         }
         addSeparator()
-        add(item("Print to File...", null) { choosePrinterFile() })
+        add(item("Print to File...", null) { if (needs("Print to File", plus1 = true)) choosePrinterFile() })
         add(stopPrintingItem)
         addSeparator()
         joystickItem = JCheckBoxMenuItem("Joystick from Keys").apply {
             toolTipText = "The arrow keys move joystick 1 and Space fires, instead of typing"
             addActionListener {
+                if (isSelected && !needs("Joystick from Keys", plus1 = true)) isSelected = false
                 joystickKeys.clear()
                 emulator.joystick(0, 0, false)
                 emulator.releaseAll()
@@ -408,13 +415,24 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         add(joystickItem)
     }
 
-    /** The Disc and Plus 1 menus work only on a model with that expansion. */
-    private fun updateExpansionMenus() {
-        discMenu.isEnabled = model.hasPlus3
-        discMenu.toolTipText = if (model.hasPlus3) null else "Needs a Plus 3: Machine > Restart As"
-        plus1Menu.isEnabled = model.hasPlus1
-        plus1Menu.toolTipText = if (model.hasPlus1) null else "Needs a Plus 1: Machine > Restart As"
-        updatePlus1Menu()
+    /**
+     * True if the machine has the expansion that [action] needs; if not, offers
+     * to restart it with that expansion added, and is true if that worked. The
+     * Disc and Plus 1 menus stay enabled, as a greyed-out menu doesn't say why.
+     */
+    private fun needs(action: String, plus1: Boolean = false, plus3: Boolean = false): Boolean {
+        if ((!plus1 || model.hasPlus1) && (!plus3 || model.hasPlus3)) return true
+        val target = model.adding(plus1, plus3)
+        val expansion = if (plus1) "Plus 1" else "Plus 3"
+        val answer = JOptionPane.showConfirmDialog(
+            frame,
+            "$action needs a $expansion. Restart as the ${target.title}?\n" +
+                "The tape, discs and cartridges stay in, but the program in memory is lost.",
+            action, JOptionPane.OK_CANCEL_OPTION,
+        )
+        if (answer == JOptionPane.OK_OPTION) restartAs(target)
+        screen.requestFocusInWindow()
+        return model == target
     }
 
     private fun updatePlus1Menu() {
@@ -521,9 +539,9 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             return
         }
         model = newModel
+        modelItems[newModel]?.isSelected = true
         resume()
         emulator.changeMachine(machineMaker(newModel))
-        updateExpansionMenus()
         updateTitle()
         screen.requestFocusInWindow()
     }
@@ -655,6 +673,34 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         }
     }
 
+    /** Writes the tape in the recorder to a UEF file; recording goes on in memory, so save again after recording more. */
+    private fun saveTape() {
+        val dialog = FileDialog(frame, "Save Tape As", FileDialog.SAVE)
+        dialog.directory = saveDirectory(defaultTapeDirectory()).path
+        dialog.file = tapeName?.takeIf { it.endsWith(".uef") } ?: "tape.uef"
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        val file = File(dialog.directory, if (name.contains('.')) name else "$name.uef")
+        emulator.exportTape { image ->
+            // Write the file off the emulator thread, so it doesn't stall a frame.
+            SwingUtilities.invokeLater {
+                if (image == null) {
+                    JOptionPane.showMessageDialog(frame, "There is no tape in the recorder.", "Save Tape As", JOptionPane.WARNING_MESSAGE)
+                    return@invokeLater
+                }
+                try {
+                    TapeFile.save(image, file)
+                    tapeName = file.name
+                    updateTitle()
+                } catch (e: IOException) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't save ${file.name}:\n${e.message ?: e}", "Save Tape As", JOptionPane.ERROR_MESSAGE)
+                }
+            }
+        }
+    }
+
     private fun pasteClipboard() {
         val text = try {
             Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as String
@@ -699,6 +745,8 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             Pause: F9.   Paste as Typing types text from the clipboard.
             Tapes: insert one from the Tape menu, then type CHAIN "" and RETURN.
             Tape > Fast Loading skips the wait; [FAST] in the title bar shows it's on.
+            To save: Tape > New Blank Tape, SAVE "NAME", RETURN, then Tape > Save Tape As
+            once the motor stops (the tape is only written to a file then).
 
             Machine > Restart As adds a Plus 1 (cartridges, joystick, printer), a Plus 3
             (a disc drive with ADFS), or both. With a Plus 3, *TAPE switches to tapes
@@ -719,6 +767,7 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
 
     private companion object {
         const val VOLUME = 0.25f
+        const val BLANK_TAPE = "blank tape"
         val MODIFIERS = setOf(ElectronKey.SHIFT, ElectronKey.CONTROL, ElectronKey.FUNC)
         val JOYSTICK_KEYS = setOf(KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_SPACE)
     }

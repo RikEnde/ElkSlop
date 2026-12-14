@@ -7,7 +7,10 @@ import elkslop.electron.UefTape
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 object TapeFile {
     /**
@@ -23,5 +26,17 @@ object TapeFile {
         } catch (e: IllegalArgumentException) {
             throw IOException(e.message, e)
         }
+    }
+
+    /** Writes [tape] to [file]; see the other [save]. */
+    fun save(tape: UefTape, file: File) = save(tape.toUef(), file)
+
+    /** Writes [image], a UEF image, to [file], gzipped like most UEF files, replacing the file only once it is all written. */
+    fun save(image: ByteArray, file: File) {
+        val target = file.absoluteFile
+        target.parentFile?.mkdirs()
+        val temporary = File(target.parentFile, ".${target.name}.tmp")
+        GZIPOutputStream(temporary.outputStream()).use { it.write(image) }
+        Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 }
