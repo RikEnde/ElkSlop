@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /** A floppy drive: the disc in it and where its head is. */
 class DiscDrive {
     var disc: Disc? = null
@@ -82,6 +85,58 @@ class Wd1770 {
     private val formatted = ArrayList<Byte>()
 
     private val disc: Disc? get() = if (selected >= 0) drives[selected].disc else null
+
+    /** A command is under way; [save] can't keep one, so it is best to wait for it to end. */
+    val commandRunning: Boolean get() = busy
+
+    /**
+     * The registers, the motor and the heads; the discs are media, saved apart
+     * ([Disc.saveState]). A command under way can't be kept: it is saved as
+     * though abandoned, ending with Record Not Found, so ADFS retries it.
+     */
+    internal fun save(out: StateWriter) {
+        out.int(control)
+        out.int(trackRegister)
+        out.int(sectorRegister)
+        out.int(dataRegister)
+        out.int(command)
+        out.int(direction)
+        out.int(if (busy) flags or RECORD_NOT_FOUND else flags)
+        out.boolean(typeOne)
+        out.boolean(dataRequest && !busy)
+        out.boolean(intrq || busy)
+        out.boolean(motorOn)
+        out.boolean(spunUp)
+        out.int(idleTurns)
+        out.int(revolution)
+        for (drive in drives) out.int(drive.headTrack)
+    }
+
+    internal fun restore(input: StateReader) {
+        resetChip()
+        control = input.int(0..0xFF)
+        selected = when {
+            control and 1 != 0 -> 0
+            control and 2 != 0 -> 1
+            else -> -1
+        }
+        side = (control shr 2) and 1
+        doubleDensity = control and 0x08 == 0
+        trackRegister = input.int(0..0xFF)
+        sectorRegister = input.int(0..0xFF)
+        dataRegister = input.int(0..0xFF)
+        command = input.int(0..0xFF)
+        direction = input.int(-1..1)
+        flags = input.int(0..0xFF)
+        typeOne = input.boolean()
+        dataRequest = input.boolean()
+        intrq = input.boolean()
+        motorOn = input.boolean()
+        spunUp = input.boolean()
+        idleTurns = input.int()
+        revolution = input.int(0 until REVOLUTION)
+        for (drive in drives) drive.headTrack = input.int(0..MAX_HEAD_TRACK)
+    }
 
     /** INTRQ: the last command has finished. Not wired to the CPU on the Plus 3. */
     val interrupt: Boolean get() = intrq

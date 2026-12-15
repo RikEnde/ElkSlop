@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * Acorn's Plus 1: two ROM cartridge slots, an analogue port for two
  * joysticks, and a Centronics printer port, with the Expansion ROM that
@@ -82,6 +85,24 @@ class Plus1(expansionRom: ByteArray) : Expansion {
         }
     }
 
+    /**
+     * The ADC's state. Cartridges are media, saved apart ([Cartridge.image]);
+     * the joysticks follow the host's controls, so they are left alone.
+     */
+    internal fun save(out: StateWriter) {
+        out.int(channel)
+        out.int(result)
+        out.int(conversionTicks)
+        out.boolean(endOfConversion)
+    }
+
+    internal fun restore(input: StateReader) {
+        channel = input.int(0..0x0F)
+        result = input.int(0..0xFF)
+        conversionTicks = input.int(0..CONVERSION_TICKS)
+        endOfConversion = input.boolean()
+    }
+
     override fun tick() {
         if (conversionTicks > 0 && --conversionTicks == 0) {
             result = convert(channel)
@@ -144,6 +165,10 @@ class Plus1(expansionRom: ByteArray) : Expansion {
  */
 class Cartridge(image: ByteArray) {
     private val roms: Array<ByteArray?>
+
+    /** The image it was made from. */
+    val image: ByteArray = image.copyOf()
+        get() = field.copyOf()
 
     init {
         require(image.isNotEmpty() && image.size % 0x2000 == 0 && image.size <= 0x8000) {

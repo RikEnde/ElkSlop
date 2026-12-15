@@ -4,6 +4,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * Display fetches and pixel expansion, independent of a windowing system.
  * Frame pixels are packed 0xRRGGBB, always 640 x 256; lower-resolution pixels
@@ -54,6 +57,28 @@ class UlaVideo internal constructor(
     fun pixel(x: Int, y: Int): Int {
         require(x in 0 until WIDTH && y in 0 until HEIGHT)
         return completed[y * WIDTH + x]
+    }
+
+    /** The frame being drawn is left out: the first frame after [restore] starts blank. */
+    internal fun save(out: StateWriter) {
+        out.int(mode)
+        out.int(screenStart)
+        out.int(scanline)
+        out.int(tickInLine)
+        out.long(frameNumber)
+        out.int(raster)
+        out.int(screenAddress)
+    }
+
+    internal fun restore(input: StateReader) {
+        mode = input.int(0..7)
+        screenStart = input.int(0..0x7FFF)
+        scanline = input.int(0..312)
+        tickInLine = input.int(0 until TICKS_PER_LINE)
+        frameNumber = input.long()
+        raster = input.int(0..15)
+        screenAddress = input.int(0..0xFFFF)
+        drawing.fill(0)
     }
 
     internal fun setMode(value: Int) { mode = value and 7 }

@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * Acorn's Plus 3: a 3.5-inch double-density drive on a WD1770 ([fdc]), with
  * room for a second drive, and ADFS in ROM page 4.
@@ -39,6 +42,10 @@ class Plus3(adfsRom: ByteArray) : Expansion {
             in FDC until FDC + 4 -> fdc.write(address - FDC, value)
         }
     }
+
+    internal fun save(out: StateWriter) = fdc.save(out)
+
+    internal fun restore(input: StateReader) = fdc.restore(input)
 
     override fun tick() = fdc.tick()
 

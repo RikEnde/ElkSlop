@@ -41,6 +41,7 @@ const val USAGE = """Usage: elkslop [options]
   --cartridge FILE    Put a ROM cartridge image in the Plus 1's front slot; a
                       second --cartridge goes in the rear slot
   --printer FILE      Add what is sent to the Plus 1's printer port to FILE
+  --state FILE        Carry on from a save state made with Machine > Save State As
   --type TEXT         Type TEXT after boot; \n starts a new line
   --screenshot FILE   Save a PNG of the window, then exit
   --disassemble A-B   Run without a window, then print the machine code from hex address
@@ -79,7 +80,19 @@ data class Options(
     val cartridges: List<File> = emptyList(),
     /** Where the Plus 1's printer output goes. */
     val printer: File? = null,
+    /** A save state to carry on from. */
+    val state: File? = null,
+    /** --model was given, so a state to resume must be that model. */
+    val modelChosen: Boolean = false,
 ) {
+    /**
+     * The window carries on from where Elkslop was last quit, unless these
+     * options set up the machine some other way.
+     */
+    val resumes: Boolean
+        get() = state == null && tape == null && run == null && typeText == null && !boot &&
+            discs.all { it == null } && cartridges.isEmpty() && screenshot == null
+
     companion object {
         fun parse(args: Array<String>): Options {
             var options = Options()
@@ -88,7 +101,7 @@ data class Options(
             while (i < args.size) {
                 options = when (val arg = args[i]) {
                     "--roms" -> options.copy(romDirectory = File(value()))
-                    "--model" -> options.copy(model = value().let { name ->
+                    "--model" -> options.copy(modelChosen = true, model = value().let { name ->
                         ElectronModel.named(name) ?: throw IllegalArgumentException(
                             "--model must be one of " + ElectronModel.entries.joinToString(", ") { it.shortName },
                         )
@@ -98,6 +111,7 @@ data class Options(
                     "--boot" -> options.copy(boot = true)
                     "--cartridge" -> options.copy(cartridges = options.cartridges + File(value()))
                     "--printer" -> options.copy(printer = File(value()))
+                    "--state" -> options.copy(state = File(value()))
                     "--scale" -> options.copy(scale = value().toIntOrNull()?.takeIf { it in 1..3 }
                         ?: throw IllegalArgumentException("--scale must be 1, 2 or 3"))
                     "--no-sound" -> options.copy(sound = false)
@@ -132,6 +146,11 @@ data class Options(
             }
             if (!model.hasPlus1 && (options.cartridges.isNotEmpty() || options.printer != null)) {
                 throw IllegalArgumentException("--cartridge and --printer need a Plus 1: add --model plus1 or plus1+3")
+            }
+            if (options.state != null && (options.modelChosen || options.discs.any { it != null } || options.cartridges.isNotEmpty() ||
+                    options.tape != null || options.run != null || options.disassemble != null)
+            ) {
+                throw IllegalArgumentException("--state brings its own model, tape, discs and cartridges: no --model, --tape, --run, --disc or --cartridge with it")
             }
             if (options.cartridges.size > 2) {
                 throw IllegalArgumentException("The Plus 1 has two cartridge slots: at most two --cartridge")
@@ -244,6 +263,12 @@ fun defaultTapeDirectory(): File = mediaDirectory("tapes")
 
 /** Where Insert Disc starts browsing. */
 fun defaultDiscDirectory(): File = mediaDirectory("discs")
+
+/** Where Save State As and Load State start: ~/Documents, or home. */
+fun defaultStateDirectory(): File {
+    val home = File(System.getProperty("user.home"))
+    return File(home, "Documents").takeIf { it.isDirectory } ?: home
+}
 
 /** Where Save As starts: [directory], unless it is inside the app; then ~/Documents, or home. */
 fun saveDirectory(directory: File): File {

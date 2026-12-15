@@ -10,6 +10,7 @@ import elkslop.electron.Disc
 import elkslop.electron.ElectronClock
 import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronMachine
+import elkslop.electron.ElectronSnapshot
 import elkslop.electron.UefTape
 import elkslop.electron.UlaVideo
 import java.io.File
@@ -33,6 +34,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * Plus 1 just doesn't see them. A disc inserted from a file is saved back to it
  * when the drive motor stops after writing, when it is ejected, and when the
  * emulator stops.
+ *
+ * [snapshot] saves the machine and its media for [restore] to carry on from,
+ * as a save state.
  */
 class Emulator(
     private var createMachine: () -> ElectronMachine,
@@ -192,6 +196,91 @@ class Emulator(
             cartridges.copyInto(plus1.cartridges)
             plus1.printer = { byte -> print(byte) }
         }
+    }
+
+    /**
+     * Hands [receive], on the emulation thread, the machine and its media as
+     * they are between frames, with [notes] for the host. A disc command under
+     * way is finished first. With [embedDiscs] off, a disc saved to a file is
+     * saved now and left out, its file named in the notes, for [restore] to read
+     * again: the state to resume from does that, so the file stays the disc's
+     * only copy. A named state keeps its own copies, so it still works later.
+     */
+    fun snapshot(notes: Map<String, String>, embedDiscs: Boolean, receive: (ElectronSnapshot) -> Unit) = post {
+        receive(takeSnapshot(it, notes, embedDiscs))
+    }
+
+    /** [snapshot] of the machine as [stop] left it, taken on the calling thread. */
+    fun snapshotAfterStop(notes: Map<String, String>, embedDiscs: Boolean): ElectronSnapshot {
+        check(thread == null) { "Stop the emulator first" }
+        return takeSnapshot(machine, notes, embedDiscs)
+    }
+
+    private fun takeSnapshot(machine: ElectronMachine, notes: Map<String, String>, embedDiscs: Boolean): ElectronSnapshot {
+        machine.finishDiscCommand()
+        val all = LinkedHashMap(notes)
+        val discs = slots.mapIndexed { drive, slot ->
+            val file = slot?.file
+            if (slot == null || file == null || embedDiscs) return@mapIndexed slot?.disc
+            saveDisc(drive)
+            if (slot.file == null) return@mapIndexed slot.disc // It couldn't be saved: keep this copy.
+            all[discFileNote(drive)] = file.absolutePath
+            all[discProtectedNote(drive)] = slot.disc.writeProtected.toString()
+            null
+        }
+        return ElectronSnapshot(machine.model, machine.saveState(), tape, discs, cartridges.toList(), all)
+    }
+
+    /**
+     * Carries on from [snapshot] on a machine [createMachine] makes, which
+     * must be its model, with its tape, discs and cartridges; the ones in now
+     * come out. A disc it left in a file is read from there again, write
+     * protected as it was; if that fails the drive is left empty and its
+     * file is named in the list [done] gets. A disc that came in the snapshot has no
+     * file: Save Disc As keeps its changes. [done] gets that list, or the
+     * error that kept the machine as it was, on the emulation thread.
+     */
+    fun restore(
+        snapshot: ElectronSnapshot,
+        createMachine: () -> ElectronMachine,
+        done: (missing: List<String>, error: Exception?) -> Unit = { _, _ -> },
+    ) = post { old ->
+        val missing = ArrayList<String>()
+        val discs = List(2) { drive ->
+            snapshot.discs[drive]?.let { return@List Slot(it, null, it.changes) }
+            val path = snapshot.notes[discFileNote(drive)] ?: return@List null
+            try {
+                val file = File(path)
+                val disc = DiscFile.load(file)
+                if (snapshot.notes[discProtectedNote(drive)] == "true") disc.writeProtected = true
+                Slot(disc, file.takeUnless(::isBundled), disc.changes)
+            } catch (e: IOException) {
+                missing += path
+                null
+            }
+        }
+        val fresh = try {
+            createMachine().also { fresh ->
+                fresh.ula.cassette.port = snapshot.tape
+                for (drive in 0..1) fresh.plus3?.fdc?.drives?.get(drive)?.disc = discs[drive]?.disc
+                snapshot.restoreInto(fresh)
+            }
+        } catch (e: Exception) {
+            done(emptyList(), e)
+            return@post
+        }
+        for (drive in slots.indices) saveDisc(drive)
+        this.createMachine = createMachine
+        tape = snapshot.tape
+        discs.toTypedArray().copyInto(slots)
+        snapshot.cartridges.toTypedArray().copyInto(cartridges)
+        fresh.plus1?.printer = { byte -> print(byte) }
+        typer.cancel(old)
+        natural.reset()
+        preparedFrame = -1
+        machine = fresh
+        paused = false
+        done(missing, null)
     }
 
     /** Put a cassette in the recorder, wound to its start. */
@@ -460,6 +549,9 @@ class Emulator(
 
     companion object {
         const val SAMPLE_RATE = 48_000
+
+        private fun discFileNote(drive: Int) = "disc$drive.file"
+        private fun discProtectedNote(drive: Int) = "disc$drive.protected"
         private const val MODIFIER_BREAK_FRAMES = 25
         private const val NANOS_PER_TICK = 1_000_000_000L / ElectronClock.TICKS_PER_SECOND
     }

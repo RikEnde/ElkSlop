@@ -24,6 +24,10 @@ class ElectronClock(private val ula: ElectronUla) {
         }
     }
 
+    internal fun restore(ticks: Long) {
+        this.ticks = ticks
+    }
+
     internal fun accessRam() {
         synchronizeSlowClock()
         while (!ula.cpuHasRamPriority && ula.video.ramContended) advance(2)

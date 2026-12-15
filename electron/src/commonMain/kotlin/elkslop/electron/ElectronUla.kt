@@ -4,6 +4,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * Electron ULA register facade. Addresses are decoded by their low four bits.
  * Call through ElectronMemoryBus for normal timed CPU accesses; direct register
@@ -65,6 +68,28 @@ class ElectronUla(ram: ByteArray) {
             }
             in 0x8..0xF -> palette.write(address and 7, byte)
         }
+    }
+
+    internal fun save(out: StateWriter) {
+        out.int(romPage)
+        out.int(control)
+        out.boolean(cpuHasRamPriority)
+        interrupts.save(out)
+        palette.save(out)
+        video.save(out)
+        sound.save(out)
+        cassette.save(out)
+    }
+
+    internal fun restore(input: StateReader) {
+        romPage = input.int(0..15)
+        control = input.int(0..0xFF)
+        cpuHasRamPriority = input.boolean()
+        interrupts.restore(input)
+        palette.restore(input)
+        video.restore(input)
+        sound.restore(input)
+        cassette.restore(input)
     }
 
     /** External NMI gives the CPU RAM priority until FE05 bit 7 releases it. */
