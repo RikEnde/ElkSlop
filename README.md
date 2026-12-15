@@ -229,6 +229,28 @@ the fire buttons. The emulated Plus 1 has both joysticks and any position in
 between, but the keys only drive joystick 1 to its extremes; the printer is
 never busy.
 
+### Save states
+
+Elkslop saves the machine when you quit and carries on from there the next time
+it starts: the program in memory, the screen mode, the tape in the recorder and
+how far it has wound, the discs and the cartridges. A disc inserted from a file
+stays in that file and is read from it again, so changes made to it in the
+meantime aren't lost. **Machine > Delete Resume State...** deletes that state;
+nothing is saved when you quit that time, so the next start is fresh. Starting
+with a tape, disc, cartridge, `--type`, `--run` or `--screenshot` also starts
+fresh, as does `--model` with a model other than the saved one; the state is
+then replaced on quitting.
+
+**Machine > Save State As...** saves the machine to a file you name
+(`.elkstate`), and **Load State...** or `--state FILE` carries on from it. Named
+states keep their own copies of the discs, so they still work however the disc
+files change; a disc loaded from one has no file until **Save Disc As...**.
+
+Save states hold everything except the ROMs. A state saved while a disc command
+is running is taken just after it ends. States are tied to the format's version
+(`ElectronSnapshot.VERSION`); one from another version isn't loaded, and the
+machine starts fresh.
+
 ### Keyboard
 
 **Keys > Keyboard Layout** switches between two layouts:
@@ -495,6 +517,12 @@ carrier and gaps as `&0100`, `&0110` and `&0112` chunks). It reads and writes
 plain UEF bytes, so hosts gzip and unpack images themselves. It does not
 demodulate analog audio.
 
+`ElectronMachine.saveState` and `restoreState` save and restore the hardware:
+CPU, RAM, ULA, Plus 1 and Plus 3, built on `StateWriter` and `StateReader` in
+`cpu`. `ElectronSnapshot` adds the tape, discs and cartridges and the host's
+notes, such as file names, in one byte array, so every host gets the same save
+states.
+
 Known simplifications: whole-line 312/313 frames rather than PAL half-line sync;
 interrupts are sampled at instruction boundaries; display-end timing is at the
 start of the line rather than 24-40 cycles after the last pixel.
@@ -507,7 +535,9 @@ expects `42`, runs an undocumented opcode from BASIC, and draws MODE 2 colour
 bars, checking each colour. It also loads the first program from both
 Introductory Cassettes through the OS and compares RAM with the file on the tape,
 and saves a program to a blank tape, then loads it back on a fresh machine
-through a UEF image.
+through a UEF image. Save state tests restore a Plus 1 + Plus 3 saved mid-way
+through saving to disc, and a machine recording a tape, and check that each runs
+on in step with the original, tick for tick, frame for frame.
 Frames are written to `electron/build/test-frames/`. The boot tests skip with a
 message if the ROM files are missing; the tape tests fail.
 
@@ -590,6 +620,10 @@ and run BASIC and machine code from the devkit's tapes.
   paste-as-typing and the Keys menu (each key held for 3 frames, released for 3,
   with a longer pause after RETURN; modifiers go down two frames before the last key).
 - `DiscFile.kt`: reads and writes `.adf` and `.adl` disc images.
+- `StateFile.kt`: reads and writes save states (gzipped `ElectronSnapshot`s),
+  and knows where the state to resume from is kept: `~/Library/Application
+  Support/Elkslop` on macOS, `%APPDATA%\Elkslop` on Windows and
+  `$XDG_STATE_HOME/elkslop` (or `~/.local/state/elkslop`) elsewhere.
 - `TapeFile.kt`: reads UEF images, gzipped or plain. `Cassette.kt` builds a
   BASIC or assembler source onto a tape with the `devkit`, for Insert Tape,
   `--tape` and `--run`, and knows what to type to run it.
@@ -610,7 +644,8 @@ plain, that Fast Loading loads a whole program quickly and speeds up only while 
 tape is playing, that `--disassemble` and `--break` parse and run (stopping in
 the OS's IRQ handler), that programs built from source load and run, that the
 icon renders, that `--model` and the disc, cartridge and printer options parse
-and work, and that `--boot` boots the Welcome disc.
+and work, that `--boot` boots the Welcome disc, and that save states write and
+read back and which options start afresh.
 
 ## License
 

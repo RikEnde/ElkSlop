@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /** ULA interrupt sources. Bit 0 is the computed IRQ summary, not a source. */
 object UlaInterrupt {
     const val POWER_ON = 0x02
@@ -31,6 +34,16 @@ class UlaInterrupts internal constructor() {
         val result = status
         clear(UlaInterrupt.POWER_ON)
         return result
+    }
+
+    internal fun save(out: StateWriter) {
+        out.int(enabled)
+        out.int(pending)
+    }
+
+    internal fun restore(input: StateReader) {
+        enabled = input.int(0..0xFF) and 0x7C
+        pending = input.int(0..0xFF) and 0x7E
     }
 
     internal fun clearFromPagingRegister(value: Int) {

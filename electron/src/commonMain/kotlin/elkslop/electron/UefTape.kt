@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * A cassette: tape bits in order, with a play/record position. It plays one bit
  * each time the ULA asks and records one each time the ULA writes, so it only
@@ -30,6 +33,12 @@ class UefTape private constructor(private var bits: ByteArray, size: Int) : Cass
     val seconds: Double get() = length / BITS_PER_SECOND.toDouble()
 
     fun rewind() { position = 0 }
+
+    /** Writes the tape as it is now, recordings and position included, for [restoreState]. */
+    fun saveState(out: StateWriter) {
+        out.bytes(bits, 0, length)
+        out.int(position)
+    }
 
     override fun readBit(): TapeBit {
         if (atEnd) return TapeBit.SILENCE
@@ -179,6 +188,15 @@ class UefTape private constructor(private var bits: ByteArray, size: Int) : Cass
         fun blank(): UefTape = UefTape(ByteArray(1 shl 16), 0)
 
         /** @throws IllegalArgumentException if [image] is not a well-formed UEF file. */
+        /** The tape [saveState] wrote. */
+        fun restoreState(input: StateReader): UefTape {
+            val bits = input.bytes()
+            require(bits.all { it in 0..2 }) { "The save state is damaged" }
+            return UefTape(bits.copyOf(maxOf(bits.size, 1 shl 16)), bits.size).also {
+                it.position = input.int(0..Int.MAX_VALUE)
+            }
+        }
+
         fun parse(image: ByteArray): UefTape {
             require(image.size >= HEADER_SIZE && MAGIC.indices.all { image[it].toInt() == MAGIC[it].code }) {
                 "Not a UEF tape image"

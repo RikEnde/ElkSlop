@@ -4,6 +4,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * Sixteen hardware pens mapped to eight RGB colours. Palette bits are inverted.
  * The unusual wiring is documented in the Advanced User Guide, section 14.1.
@@ -24,6 +27,14 @@ class UlaPalette internal constructor() {
         return (if (colour and 1 != 0) 0xFF0000 else 0) or
             (if (colour and 2 != 0) 0x00FF00 else 0) or
             (if (colour and 4 != 0) 0x0000FF else 0)
+    }
+
+    internal fun save(out: StateWriter) = out.ints(registers)
+
+    internal fun restore(input: StateReader) {
+        val saved = input.ints()
+        require(saved.size == registers.size) { "The save state is damaged" }
+        for ((register, value) in saved.withIndex()) write(register, value)
     }
 
     internal fun write(register: Int, value: Int) {

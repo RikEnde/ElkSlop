@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /** Demodulated cassette input. SILENCE breaks framing and carrier detection. */
 enum class TapeBit { ZERO, ONE, SILENCE }
 
@@ -59,6 +62,33 @@ class UlaCassette internal constructor(private val interrupts: UlaInterrupts) {
         }
         mode = newMode
         motorRunning = motor
+    }
+
+    /** The ULA's side; the tape keeps its own place ([UefTape.saveState]). */
+    internal fun save(out: StateWriter) {
+        out.boolean(motorRunning)
+        out.int(mode)
+        out.int(data)
+        out.int(bitTicks)
+        out.int(receiveIndex)
+        out.int(received)
+        out.int(carrierBits)
+        out.boolean(carrierReported)
+        out.int(transmitFrame)
+        out.int(transmitBits)
+    }
+
+    internal fun restore(input: StateReader) {
+        motorRunning = input.boolean()
+        mode = input.int(0..3)
+        data = input.int(0..0xFF)
+        bitTicks = input.int(0 until BIT_TICKS)
+        receiveIndex = input.int(-1..8)
+        received = input.int(0..0xFF)
+        carrierBits = input.int()
+        carrierReported = input.boolean()
+        transmitFrame = input.int()
+        transmitBits = input.int(0..10)
     }
 
     internal fun readData(): Int {

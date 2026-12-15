@@ -42,6 +42,10 @@ class ElectronMemoryBus(
         require(basic.size == 0x4000) { "BASIC ROM must be 16 KiB" }
     }
 
+    internal fun restoreExpansionPage(page: Int) {
+        expansionPage = page and 0x0F
+    }
+
     fun installRom(page: Int, image: ByteArray) {
         require(page in 0..15 && page !in 8..11) { "Pages 8..11 belong to the keyboard and BASIC" }
         require(image.size == 0x4000) { "Sideways ROM must be 16 KiB" }

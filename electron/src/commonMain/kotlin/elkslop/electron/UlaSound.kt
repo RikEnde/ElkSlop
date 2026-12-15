@@ -3,6 +3,8 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
 import kotlin.math.PI
 import kotlin.math.exp
 
@@ -63,6 +65,21 @@ class UlaSound internal constructor() {
         samples.copyInto(samples, 0, count, sampleCount)
         sampleCount -= count
         return count
+    }
+
+    /** The oscillator only: samples for the host are not machine state. */
+    internal fun save(out: StateWriter) {
+        out.int(divider)
+        out.boolean(enabled)
+        out.boolean(outputHigh)
+        out.int(ticksRemaining)
+    }
+
+    internal fun restore(input: StateReader) {
+        divider = input.int(0..0xFF)
+        enabled = input.boolean()
+        outputHigh = input.boolean()
+        ticksRemaining = input.int(1..32 * 256)
     }
 
     internal fun setEnabled(value: Boolean) {

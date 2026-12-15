@@ -3,6 +3,9 @@
 
 package elkslop.electron
 
+import elkslop.cpu.StateReader
+import elkslop.cpu.StateWriter
+
 /**
  * A floppy disc as the WD1770 sees it: on each side, tracks of sectors, each
  * with an ID field (track, head, sector number and size code) and its data, at
@@ -59,6 +62,25 @@ class Disc private constructor(val sides: Int, val trackCount: Int, private val 
         return out
     }
 
+    /** Writes the whole disc, sector by sector, for [restoreState]; [changes] restarts from 0. */
+    fun saveState(out: StateWriter) {
+        out.int(sides)
+        out.int(trackCount)
+        out.boolean(writeProtected)
+        for (side in tracks) for (track in side) {
+            out.boolean(track.doubleDensity)
+            out.int(track.sectors.size)
+            for (sector in track.sectors) {
+                out.int(sector.track)
+                out.int(sector.head)
+                out.int(sector.number)
+                out.int(sector.sizeCode)
+                out.int(sector.position)
+                out.bytes(sector.data)
+            }
+        }
+    }
+
     /** One track: its sectors in the order they pass the head, and the density they were written at. */
     class Track(val sectors: List<Sector>, val doubleDensity: Boolean)
 
@@ -104,6 +126,23 @@ class Disc private constructor(val sides: Int, val trackCount: Int, private val 
          * Reads an `.adf` ([sides] 1) or `.adl` ([sides] 2) image.
          * @throws IllegalArgumentException if it is empty or too big.
          */
+        /** The disc [saveState] wrote. */
+        fun restoreState(input: StateReader): Disc {
+            val sides = input.int(1..2)
+            val trackCount = input.int(1..TRACKS)
+            val writeProtected = input.boolean()
+            val tracks = Array(sides) {
+                Array(TRACKS) {
+                    val doubleDensity = input.boolean()
+                    val sectors = List(input.int(0..MFM_TRACK_BYTES)) {
+                        Sector(input.int(0..0xFF), input.int(0..0xFF), input.int(0..0xFF), input.int(0..3), input.int(), input.bytes())
+                    }
+                    Track(sectors, doubleDensity)
+                }
+            }
+            return Disc(sides, trackCount, tracks).also { it.writeProtected = writeProtected }
+        }
+
         fun parse(image: ByteArray, sides: Int): Disc {
             require(sides in 1..2)
             require(image.size <= TRACKS * sides * TRACK_BYTES) {

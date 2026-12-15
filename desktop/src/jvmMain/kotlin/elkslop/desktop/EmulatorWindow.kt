@@ -8,11 +8,14 @@ import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronLabels
 import elkslop.electron.Disc
 import elkslop.electron.ElectronModel
+import elkslop.electron.ElectronSnapshot
 import elkslop.electron.UefTape
 import java.awt.BorderLayout
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
+import java.awt.desktop.QuitStrategy
 import java.awt.event.ActionEvent
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
@@ -68,6 +71,11 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     private val removeCartridgeItems = Array(2) { slot -> item("Remove Cartridge", null) { insertCartridge(slot, null) } }
     private var stopPrintingItem = item("Stop Printing", null) { setPrinter(null) }
 
+    /** Save the machine on quitting, to carry on from next time; off after Delete Resume State, and for screenshots. */
+    private var saveOnQuit = options.screenshot == null
+    /** Where Save State As and Load State last looked. */
+    private var stateDirectory: File? = null
+
     /** Joystick 1 from the arrow keys and Space, when [joystickItem] is on: the keys held now. */
     private val joystickKeys = HashSet<Int>()
     private val debuggerWindow by lazy {
@@ -79,9 +87,14 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         frame.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(e: WindowEvent) {
                 emulator.stop()
+                saveResumeState()
                 exitProcess(0)
             }
         })
+        // Quitting from the menu bar or the Dock closes the window, so the discs and the state are saved.
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_STRATEGY)) {
+            Desktop.getDesktop().setQuitStrategy(QuitStrategy.CLOSE_ALL_WINDOWS)
+        }
         AppIcon.install(frame)
         frame.jMenuBar = createMenuBar()
         frame.contentPane.add(screen, BorderLayout.CENTER)
@@ -101,6 +114,8 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         screen.requestFocusInWindow()
 
         for (address in options.breakpoints) emulator.setBreakpoint(address, true)
+        options.state?.let { loadState(it) }
+        if (options.resumes) resumeFrom(StateFile.resumeFile())
         options.tape?.let { insertTape(it) }
         for ((drive, file) in options.discs.withIndex()) file?.let { insertDisc(drive, it) }
         for ((slot, file) in options.cartridges.withIndex()) insertCartridge(slot, file)
@@ -297,6 +312,10 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
                     add(choice)
                 }
             })
+            addSeparator()
+            add(item("Save State As...", null) { saveStateAs() })
+            add(item("Load State...", null) { chooseState() })
+            add(item("Delete Resume State...", null) { deleteResumeState() })
             addSeparator()
             add(JCheckBoxMenuItem("Sound", options.sound).apply {
                 isEnabled = options.sound
@@ -645,6 +664,142 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
         }
     }
 
+    // ---------------------------------------------------------------- save states
+
+    /** The names of the media, so a restored state shows them as they were. */
+    private fun stateNotes(): Map<String, String> = buildMap {
+        tapeName?.let { put(TAPE_NOTE, it) }
+        for (i in 0..1) {
+            discNames[i]?.let { put(discNote(i), it) }
+            cartridgeNames[i]?.let { put(cartridgeNote(i), it) }
+        }
+    }
+
+    /** On quitting: saves the machine to carry on from next time. Its discs stay in their files. */
+    private fun saveResumeState() {
+        if (!saveOnQuit) return
+        val file = StateFile.resumeFile()
+        try {
+            StateFile.save(emulator.snapshotAfterStop(stateNotes(), embedDiscs = false), file)
+        } catch (e: Exception) {
+            System.err.println("Couldn't save the state to resume from in ${file.path}: ${e.message ?: e}")
+        }
+    }
+
+    /** At start: carries on from [file], if there is one. A state that can't be read is left, to be replaced on quitting. */
+    private fun resumeFrom(file: File) {
+        if (!file.isFile) return
+        val snapshot = try {
+            StateFile.load(file)
+        } catch (e: IOException) {
+            System.err.println("Starting afresh: couldn't resume from ${file.path}: ${e.message ?: e}")
+            return
+        }
+        if (options.modelChosen && snapshot.model != options.model) return
+        restoreSnapshot(snapshot, file.name)
+    }
+
+    private fun saveStateAs() {
+        val dialog = FileDialog(frame, "Save State As", FileDialog.SAVE)
+        dialog.directory = (stateDirectory ?: defaultStateDirectory()).path
+        val media = cartridgeNames[0] ?: discNames[0]?.takeIf { !it.startsWith("blank ") } ?: tapeName?.takeIf { it != BLANK_TAPE }
+        dialog.file = (media?.substringBeforeLast('.') ?: "elkslop") + ".${StateFile.EXTENSION}"
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        stateDirectory = File(dialog.directory)
+        val file = File(dialog.directory, if (name.contains('.')) name else "$name.${StateFile.EXTENSION}")
+        // A named state keeps copies of its discs, so it can be loaded however the disc files change.
+        emulator.snapshot(stateNotes(), embedDiscs = true) { snapshot ->
+            SwingUtilities.invokeLater {
+                try {
+                    StateFile.save(snapshot, file)
+                } catch (e: IOException) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't save ${file.name}:\n${e.message ?: e}", "Save State As", JOptionPane.ERROR_MESSAGE)
+                }
+            }
+        }
+    }
+
+    private fun chooseState() {
+        val dialog = FileDialog(frame, "Load State", FileDialog.LOAD)
+        dialog.directory = (stateDirectory ?: defaultStateDirectory()).path
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        stateDirectory = File(dialog.directory)
+        loadState(File(dialog.directory, name))
+    }
+
+    private fun loadState(file: File) {
+        val snapshot = try {
+            StateFile.load(file)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Couldn't load ${file.name}:\n${e.message ?: e}", "Load State", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        restoreSnapshot(snapshot, file.name)
+    }
+
+    /** Swaps the running machine and its media for [snapshot]'s, from the file called [name]. */
+    private fun restoreSnapshot(snapshot: ElectronSnapshot, name: String) {
+        try {
+            roms.check(snapshot.model)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Can't carry on from $name on the ${snapshot.model.title}:\n${e.message}", "Load State", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        emulator.restore(snapshot, machineMaker(snapshot.model)) { missing, error ->
+            SwingUtilities.invokeLater {
+                if (error != null) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't carry on from $name:\n${error.message ?: error}", "Load State", JOptionPane.ERROR_MESSAGE)
+                    return@invokeLater
+                }
+                model = snapshot.model
+                modelItems[model]?.isSelected = true
+                val notes = snapshot.notes
+                tapeName = if (snapshot.tape != null) notes[TAPE_NOTE] ?: "tape" else null
+                for (i in 0..1) {
+                    val inDrive = snapshot.discs[i] != null || notes.containsKey("disc$i.file") && notes["disc$i.file"] !in missing
+                    discNames[i] = if (inDrive) notes[discNote(i)] ?: "disc" else null
+                    writeProtectItems[i].isSelected = inDrive &&
+                        (snapshot.discs[i]?.writeProtected ?: (notes["disc$i.protected"] == "true"))
+                    cartridgeNames[i] = if (snapshot.cartridges[i] != null) notes[cartridgeNote(i)] ?: "cartridge" else null
+                }
+                updatePlus1Menu()
+                resume()
+                if (missing.isNotEmpty()) {
+                    JOptionPane.showMessageDialog(
+                        frame,
+                        "These discs couldn't be read, so their drives are empty:\n" + missing.joinToString("\n"),
+                        "Load State",
+                        JOptionPane.WARNING_MESSAGE,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun deleteResumeState() {
+        val answer = JOptionPane.showConfirmDialog(
+            frame,
+            "Elkslop saves the machine when you quit, and carries on from there next time.\n" +
+                "Delete that saved state? Nothing will be saved when you quit this time,\n" +
+                "so Elkslop starts afresh next time. States saved with Save State As stay.",
+            "Delete Resume State",
+            JOptionPane.OK_CANCEL_OPTION,
+        )
+        screen.requestFocusInWindow()
+        if (answer != JOptionPane.OK_OPTION) return
+        saveOnQuit = false
+        val file = StateFile.resumeFile()
+        if (file.exists() && !file.delete()) {
+            JOptionPane.showMessageDialog(frame, "Couldn't delete ${file.path}.", "Delete Resume State", JOptionPane.ERROR_MESSAGE)
+        }
+    }
+
     private fun chooseTape() {
         val dialog = FileDialog(frame, "Insert Tape", FileDialog.LOAD)
         dialog.directory = defaultTapeDirectory().path
@@ -768,6 +923,9 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     private companion object {
         const val VOLUME = 0.25f
         const val BLANK_TAPE = "blank tape"
+        const val TAPE_NOTE = "tape.name"
+        fun discNote(drive: Int) = "disc$drive.name"
+        fun cartridgeNote(slot: Int) = "cartridge$slot.name"
         val MODIFIERS = setOf(ElectronKey.SHIFT, ElectronKey.CONTROL, ElectronKey.FUNC)
         val JOYSTICK_KEYS = setOf(KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_SPACE)
     }
