@@ -92,6 +92,8 @@ Options:
 --break ADDR        Stop at hex ADDR and open the debugger; repeat for more. Without
                     a window (with --disassemble), the run ends there instead and
                     the registers are printed before the listing
+--debug-port N      Let an editor debug .asm sources over the Debug Adapter Protocol
+                    on port N of this computer; 0 picks a free one
 ```
 
 `--disassemble` lists memory as the CPU sees it after the run (RAM, the paged
@@ -183,6 +185,54 @@ Stepping can stop in the middle of a frame; the screen shows the last whole
 frame until the machine finishes the next one. Lines above the PC are found by
 decoding forwards from a little way back, so after data they may be wrong; the
 lines from the PC on are always right.
+
+### Debugging in IntelliJ and other editors
+
+With `--debug-port`, an editor that speaks the
+[Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/)
+can debug an `.asm` source on the Electron: breakpoints in the source, stepping
+by line, and the registers, labels and constants when it stops.
+
+To set up IntelliJ, once:
+
+1. Install the LSP4IJ plugin (0.31 or later).
+2. In Settings | Build, Execution, Deployment | Debugger | Debug Adapter
+   Protocol, add a debug adapter named `Elkslop`. On its Server tab:
+   - Command: `./run.sh --debug-port 0` (0 picks any free port)
+   - Log pattern before proceeding:
+     `DAP server listening at: ${address}:${port}`
+3. On its Mappings tab, add the file name pattern `*.asm`, with language id
+   `6502`. Without it, IntelliJ doesn't allow breakpoints in the source.
+4. Add a run configuration of the type Debug Adapter Protocol that uses the
+   `Elkslop` adapter. On its Configuration tab:
+   - Working directory: the root of this project
+   - File: the source to debug, such as `programs/greeting.asm`
+   - Debug Mode: Launch
+   - DAP parameters: `{"type": "elkslop", "request": "launch", "program": "${file}"}`
+
+Then click in the gutter of the source to set a breakpoint, and debug that
+configuration. It starts Elkslop, builds the source, and loads and runs it from
+tape. IntelliJ's Console shows Elkslop's own messages; what the program prints
+is on the Electron's screen.
+
+Other editors can start `./run.sh --debug-port 4711`, wait for the
+`DAP server listening` line, connect to that port and send a `launch`
+request with the source as `program`, and `"stopOnEntry": true` to stop at its
+first instruction. Elkslop doesn't resume or save its state in such a session.
+
+There is no VS Code support yet. VS Code speaks the protocol, but it only
+debugs with debugger types that an installed extension provides, and has no
+built-in way to set up another server by hand, as LSP4IJ has. Elkslop would need
+a small extension that names the debugger, starts or connects to it, and allows
+breakpoints in `.asm` files. It would be kept outside this repository, which
+has no editor-specific files.
+
+A step runs the whole source line. Calls to code without source, such as the OS,
+are stepped over, and interrupts run unseen. The 6502 keeps no record of calls,
+so the call stack is a guess from the return addresses on the stack. Evaluate
+takes a register, a label, a constant or an address such as `&2010`. Breakpoints
+are addresses, so they also stop other code that runs there. BASIC programs can't
+be debugged this way, and registers and memory can't be changed.
 
 ### Models
 
@@ -565,10 +615,27 @@ same CPU core can use it unchanged.
   thread run on the machine's thread.
 - `DebugSnapshot.kt`: the machine as the window shows it.
 - `DebuggerWindow.kt`: the window. It draws only from snapshots and sends
-  requests through its `DebugTarget`. The machine passes in a title, names for
+  requests through its `DebugTarget`, as an editor's server (`dap`) can at the
+  same time. The machine passes in a title, names for
   addresses, and a hook for the frame (Elkslop sets its icon there).
 
 Its tests drive a session with a bare `Cpu6502` on RAM and a fake command queue.
+
+## DAP module
+
+`dap/src/jvmMain/kotlin/elkslop/dap` is a Debug Adapter Protocol server for any
+machine with a `DebugTarget`. It depends on `debugger` and nothing else.
+
+- `DapServer.kt`: listens on 127.0.0.1, for one editor at a time. It refuses
+  anything but the protocol's own headers, so a web page can't send it requests.
+- `DapSession.kt`: answers the editor's requests and turns snapshots into its
+  events, on a thread of its own.
+- `DapHost.kt`: what the emulator provides: building and running a source, and
+  its line table. Elkslop's is `EditorHost.kt` in `desktop`.
+- `Json.kt`: a small JSON reader and writer.
+
+`desktop` tests play an editor's part over a socket, debugging `greeting.asm` on
+the real ROMs.
 
 ## Devkit module
 
@@ -586,7 +653,8 @@ on the host. It depends on `cpu`, for the opcode table, and nothing else.
   BASIC's `[ ... ]`: `.label`, `&` hex, `P%`, `EQUB`/`EQUW`/`EQUD`/`EQUS`, `\`
   and `;` comments, and BASIC expressions with `DIV`, `MOD`, `AND`, `ASC`,
   `CHR$` and the rest. It looks up opcodes in the `cpu` module's `Opcodes`,
-  the same table the CPU and the disassembler use.
+  the same table the CPU and the disassembler use. An `Assembly` also has the
+  source line of each instruction, for debuggers.
 - `CassetteFile.kt`, `UefWriter.kt`: files in the cassette filing system's
   format (256-byte blocks with CRCs, load and exec addresses), written as UEF.
 - `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command

@@ -3,6 +3,7 @@
 
 package elkslop.desktop
 
+import elkslop.dap.DapServer
 import elkslop.debugger.DebuggerWindow
 import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronLabels
@@ -71,8 +72,8 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
     private val removeCartridgeItems = Array(2) { slot -> item("Remove Cartridge", null) { insertCartridge(slot, null) } }
     private var stopPrintingItem = item("Stop Printing", null) { setPrinter(null) }
 
-    /** Save the machine on quitting, to carry on from next time; off after Delete Resume State, and for screenshots. */
-    private var saveOnQuit = options.screenshot == null
+    /** Save the machine on quitting, to carry on from next time; off after Delete Resume State, for screenshots and while an editor debugs. */
+    private var saveOnQuit = options.screenshot == null && options.debugPort == null
     /** Where Save State As and Load State last looked. */
     private var stateDirectory: File? = null
 
@@ -132,6 +133,31 @@ class EmulatorWindow(private val roms: Roms, private val options: Options) : Emu
             }
         }
         emulator.start()
+        options.debugPort?.let { startDebugServer(it) }
+    }
+
+    /** Waits for an editor, and says where on standard output, which tells the editor that it can connect. */
+    private fun startDebugServer(port: Int) {
+        val host = EditorHost(
+            emulator,
+            model = { model },
+            inserted = { source ->
+                SwingUtilities.invokeLater {
+                    tapeName = source.name
+                    fastLoadingItem.isSelected = true
+                    updateTitle()
+                }
+            },
+            close = { SwingUtilities.invokeLater { frame.dispose() } },
+        )
+        try {
+            val server = DapServer(port, host)
+            server.start()
+            println("DAP server listening at: 127.0.0.1:${server.port}")
+        } catch (e: IOException) {
+            System.err.println("Couldn't listen on port $port: ${e.message}")
+            JOptionPane.showMessageDialog(frame, "Couldn't listen for an editor on port $port:\n${e.message}", "Elkslop", JOptionPane.ERROR_MESSAGE)
+        }
     }
 
     override fun frameReady(frameCount: Long) {
