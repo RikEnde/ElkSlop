@@ -36,4 +36,5 @@ programs/*
 !programs/README.md
 !programs/hello.bas
 !programs/greeting.asm
+!programs/sprite.asm
 /.run/
