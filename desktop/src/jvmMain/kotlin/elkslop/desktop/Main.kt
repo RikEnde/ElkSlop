@@ -51,7 +51,9 @@ const val USAGE = """Usage: elkslop [options]
   --frames N          Frames to run before the screenshot or listing (default: 150)
   --break ADDR        Stop at hex ADDR and open the debugger; repeat for more. Without
                       a window (with --disassemble), the run ends there instead and
-                      the registers are printed before the listing"""
+                      the registers are printed before the listing
+  --debug-port N      Let an editor debug .asm sources over the Debug Adapter Protocol
+                      on port N of this computer; 0 picks a free one"""
 
 data class Options(
     val model: ElectronModel = ElectronModel.DEFAULT,
@@ -72,6 +74,8 @@ data class Options(
     val origin: Int? = null,
     /** Breakpoints to set before the machine starts. */
     val breakpoints: List<Int> = emptyList(),
+    /** Where an editor can connect to debug programs, or null. */
+    val debugPort: Int? = null,
     /** Disc images for the Plus 3's drives 0 and 1. */
     val discs: List<File?> = listOf(null, null),
     /** Press SHIFT+BREAK at power-on. */
@@ -91,7 +95,7 @@ data class Options(
      */
     val resumes: Boolean
         get() = state == null && tape == null && run == null && typeText == null && !boot &&
-            discs.all { it == null } && cartridges.isEmpty() && screenshot == null
+            discs.all { it == null } && cartridges.isEmpty() && screenshot == null && debugPort == null
 
     companion object {
         fun parse(args: Array<String>): Options {
@@ -124,6 +128,8 @@ data class Options(
                     "--disassemble" -> options.copy(disassemble = parseRange(value()))
                     "--origin" -> options.copy(origin = address(value())
                         ?: throw IllegalArgumentException("--origin needs a hex address, as in 0E00"))
+                    "--debug-port" -> options.copy(debugPort = value().toIntOrNull()?.takeIf { it in 0..0xFFFF }
+                        ?: throw IllegalArgumentException("--debug-port must be from 0 to 65535"))
                     "--break" -> options.copy(breakpoints = options.breakpoints + (address(value())
                         ?: throw IllegalArgumentException("--break needs a hex address, as in 3FB6")))
                     "--help", "-h" -> {
@@ -136,6 +142,9 @@ data class Options(
             }
             if (options.run != null && (options.tape != null || options.typeText != null)) {
                 throw IllegalArgumentException("--run puts in its own tape and types its own command: no --tape or --type with it")
+            }
+            if (options.debugPort != null && (options.disassemble != null || options.screenshot != null)) {
+                throw IllegalArgumentException("--debug-port needs the window: no --disassemble or --screenshot with it")
             }
             if (options.origin != null && options.disassemble == null) {
                 throw IllegalArgumentException("--origin only goes with --disassemble")

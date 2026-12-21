@@ -18,6 +18,29 @@ class RomBootTest {
     private val basic = File(romDirectory, "basic.rom")
 
     @Test
+    fun screenDrawnFromMemoryMatchesTheFrame() {
+        val machine = ElectronMachine(os.readBytes(), basic.readBytes())
+        machine.reset()
+        machine.runForSeconds(2.0)
+        val drawn = IntArray(UlaVideo.WIDTH * UlaVideo.HEIGHT)
+        for (mode in 0..6) {
+            machine.type("MODE $mode\r")
+            machine.runForSeconds(0.5)
+            // Scroll, so the screen start moves and the picture wraps round memory.
+            repeat(35) { machine.type("\r") }
+            machine.type("PRINT 42\r")
+            // The OS flashes the cursor between frames, so allow a few tries.
+            machine.runForSeconds(0.2)
+            val matches = (1..60).any {
+                machine.runForSeconds(0.02)
+                machine.ula.video.drawScreenInto(drawn)
+                drawn.contentEquals(machine.ula.video.copyFrame())
+            }
+            assertTrue(matches, "MODE $mode")
+        }
+    }
+
+    @Test
     fun bootsToBasicPrompt() = withMachine { machine ->
         machine.runForSeconds(2.0)
         val screen = machine.screenText()

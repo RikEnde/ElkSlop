@@ -446,6 +446,7 @@ class Emulator(
                 }
                 debug.tick(machine.cpu, isPaused, frameCount)
                 if (isPaused) {
+                    audio?.rest()
                     Thread.sleep(10)
                     paceStart = System.nanoTime()
                     paceTicks = 0
@@ -462,6 +463,7 @@ class Emulator(
 
                 val count = machine.ula.sound.drainSamples(samples)
                 if (fastTape && tapeMoving()) {
+                    audio?.rest()
                     paceStart = System.nanoTime()
                     paceTicks = 0
                 } else if (audio != null) {
@@ -509,6 +511,9 @@ class Emulator(
         while (video.frameNumber == frame) {
             if (debug.shouldStop(cpu)) {
                 paused = true
+                // The frame isn't finished: show what the program has drawn so far.
+                synchronized(frameLock) { video.drawScreenInto(published) }
+                listener.frameReady(frameCount)
                 listener.debuggerStopped()
                 return machine.clock.ticks - start
             }
