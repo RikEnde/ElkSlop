@@ -53,6 +53,30 @@ class UlaVideo internal constructor(
         completed.copyInto(destination)
     }
 
+    /**
+     * Draws screen memory as it is now into [destination] (WIDTH * HEIGHT
+     * pixels), for a machine stopped partway through a frame. It uses the
+     * present mode, palette and screen start for the whole picture, so
+     * changes made partway down each frame don't show. Nothing here changes.
+     */
+    fun drawScreenInto(destination: IntArray) {
+        require(destination.size >= WIDTH * HEIGHT)
+        destination.fill(0, 0, WIDTH * HEIGHT)
+        val width = if (wideMemoryFetch) 8 else 16
+        val columns = WIDTH / width
+        val characterHeight = if (mode == 3 || mode >= 6) 10 else 8
+        var row = screenStart
+        for (line in 0 until displayEndLine) {
+            val raster = line % characterHeight
+            if (raster < 8) {
+                for (column in 0 until columns) {
+                    drawByte(destination, line * WIDTH + column * width, width, wrapScreenAddress(row + raster + column * 8))
+                }
+            }
+            if (raster == characterHeight - 1) row = wrapScreenAddress(row + columns * 8)
+        }
+    }
+
     /** Read the last completed frame without allocating a copy. */
     fun pixel(x: Int, y: Int): Int {
         require(x in 0 until WIDTH && y in 0 until HEIGHT)
@@ -102,19 +126,23 @@ class UlaVideo internal constructor(
         }
 
         val column = tickInLine / fetchTicks
-        val address = wrapScreenAddress(screenAddress + column * 8)
+        drawByte(drawing, scanline * WIDTH + x, width, wrapScreenAddress(screenAddress + column * 8))
+    }
+
+    /** Draws the byte at [address] in screen memory as [width] pixels of [target] from [start]. */
+    private fun drawByte(target: IntArray, start: Int, width: Int, address: Int) {
         var data = ram[address].toInt() and 0xFF
         val bitsPerPixel = when (mode) { 1, 5 -> 2; 2 -> 4; else -> 1 }
         val pixelsPerByte = 8 / bitsPerPixel
         val repeat = width / pixelsPerByte
         val penMask = when (bitsPerPixel) { 1 -> 0x08; 2 -> 0x0A; else -> 0x0F }
-        var destination = scanline * WIDTH + x
+        var destination = start
         repeat(pixelsPerByte) {
             // Pixel bits are interleaved: bits 7,5,3,1 form the first 4-bit pen.
             val pen = ((data ushr 4) and 8) or ((data ushr 3) and 4) or
                 ((data ushr 2) and 2) or ((data ushr 1) and 1)
             val colour = palette.rgb(pen and penMask)
-            repeat(repeat) { drawing[destination++] = colour }
+            repeat(repeat) { target[destination++] = colour }
             data = data shl 1
         }
     }
