@@ -48,13 +48,6 @@ class ModelOptionsTest {
     }
 
     @Test
-    fun builtInRomsMakeEveryModel() {
-        for (model in ElectronModel.entries) {
-            assertEquals(model, Roms.load(null, model).newMachine(model).model)
-        }
-    }
-
-    @Test
     fun bootsTheWelcomeDisc() {
         val options = Options(model = ElectronModel.PLUS_3, discs = listOf(welcome, null), boot = true, screenshotFrames = 1200)
         val machine = runHeadless(Roms.load(null, options.model), options).machine

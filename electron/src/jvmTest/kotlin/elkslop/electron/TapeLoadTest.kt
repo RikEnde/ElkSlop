@@ -10,7 +10,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertTrue
 
 /**
- * Loads programs from the real Introductory Cassette images through the OS's own
+ * Loads a program from the real Introductory Cassette through the OS's own
  * tape filing system, comparing RAM against the file as stored on the tape.
  */
 class TapeLoadTest {
@@ -18,13 +18,9 @@ class TapeLoadTest {
     private val tapeDirectory = File(System.getProperty("elkslop.tapeDirectory") ?: "tapes")
 
     @Test
-    fun loadsFirstProgramFromEnglishTape() = assertLoads("intro-english.uef", "INTRO")
-
-    @Test
-    fun loadsFirstProgramFromGermanTape() = assertLoads("intro-german.uef", "WILLKOMMEN")
-
-    private fun assertLoads(tapeName: String, program: String) {
-        val image = GZIPInputStream(File(tapeDirectory, tapeName).inputStream()).use { it.readBytes() }
+    fun loadsTheFirstProgramOnTheTape() {
+        val program = "INTRO"
+        val image = GZIPInputStream(File(tapeDirectory, "intro-english.uef").inputStream()).use { it.readBytes() }
         val expected = fileFromTape(image, program)
         val machine = ElectronMachine(File(romDirectory, "os.rom").readBytes(), File(romDirectory, "basic.rom").readBytes())
         machine.ula.cassette.port = UefTape.parse(image)

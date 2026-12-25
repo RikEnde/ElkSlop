@@ -144,7 +144,11 @@ class DebuggerWindow(
             override fun mouseClicked(e: MouseEvent) {
                 val row = code.locationToIndex(e.point).takeIf { it >= 0 } ?: return
                 if (!code.getCellBounds(row, row).contains(e.point)) return
-                if (SwingUtilities.isLeftMouseButton(e) && (e.x < GUTTER_WIDTH || e.clickCount == 2)) {
+                if (!SwingUtilities.isLeftMouseButton(e)) return
+                // One click in the gutter, or a double-click on the text. A double-click
+                // in the gutter is two clicks there, and mustn't toggle twice.
+                val inGutter = e.x < GUTTER_WIDTH
+                if (inGutter && e.clickCount == 1 || !inGutter && e.clickCount == 2) {
                     target.toggleBreakpoint(codeModel[row].address)
                 }
             }

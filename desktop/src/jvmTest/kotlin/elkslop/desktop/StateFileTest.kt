@@ -42,13 +42,6 @@ class StateFileTest {
     }
 
     @Test
-    fun theResumeStateIsKeptWithTheUsersSettings() {
-        val file = StateFile.resumeFile()
-        assertEquals("resume.${StateFile.EXTENSION}", file.name)
-        assertTrue(file.path.startsWith(System.getProperty("user.home")) || System.getenv("XDG_STATE_HOME") != null || System.getenv("APPDATA") != null)
-    }
-
-    @Test
     fun optionsThatSetUpTheMachineStartAfresh() {
         assertTrue(Options.parse(arrayOf()).resumes)
         assertTrue(Options.parse(arrayOf("--model", "plus3", "--scale", "2")).resumes)

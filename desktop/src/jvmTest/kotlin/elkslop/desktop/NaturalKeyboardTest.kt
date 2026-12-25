@@ -64,7 +64,7 @@ class NaturalKeyboardTest {
 
     @Test
     fun typesWithShiftInEitherState() {
-        val rig = rig() ?: return
+        val rig = rig()
         rig.tap(KeyEvent.VK_EQUALS, '=')
         rig.withShift { tap(KeyEvent.VK_SEMICOLON, ':') }
         rig.withShift { tap(KeyEvent.VK_2, '@') }
@@ -78,7 +78,7 @@ class NaturalKeyboardTest {
 
     @Test
     fun fastRolloverKeepsEverySymbol() {
-        val rig = rig() ?: return
+        val rig = rig()
         for ((code, char) in listOf(KeyEvent.VK_A to 'A', KeyEvent.VK_EQUALS to '=', KeyEvent.VK_B to 'B', KeyEvent.VK_SEMICOLON to ';')) {
             // Each key goes down only a frame after the last, and goes up later.
             rig.natural.keyDown(code, KeyMapping.naturalStroke(code, char, control = false, alt = false)!!)
@@ -92,7 +92,7 @@ class NaturalKeyboardTest {
 
     @Test
     fun aSharedKeyIsReleasedBetweenCharacters() {
-        val rig = rig() ?: return
+        val rig = rig()
         // - and = share a key on the Electron, and = then - go down a frame apart.
         rig.natural.keyDown(KeyEvent.VK_EQUALS, KeyMapping.naturalStroke(KeyEvent.VK_EQUALS, '=', false, false)!!)
         rig.frames(1)
@@ -106,7 +106,7 @@ class NaturalKeyboardTest {
 
     @Test
     fun hostRepeatsDoNotRetypeAndFastRepeatsTypeTwice() {
-        val rig = rig() ?: return
+        val rig = rig()
         repeat(3) {
             rig.natural.keyDown(KeyEvent.VK_EQUALS, KeyMapping.naturalStroke(KeyEvent.VK_EQUALS, '=', false, false)!!)
             rig.frames(1)
@@ -121,7 +121,7 @@ class NaturalKeyboardTest {
 
     @Test
     fun funcAndDigitStillGiveAFunctionKey() {
-        val rig = rig() ?: return
+        val rig = rig()
         val typer = TextTyper()
         typer.enqueue("*KEY1 PRINT 6*7|M\n")
         while (typer.busy) {
@@ -166,29 +166,12 @@ class NaturalKeyboardTest {
         /** The input line, without its prompt and cursor. */
         fun typed() = screen().last { it.startsWith(">") }.removePrefix(">").removeSuffix("_")
 
-        /** MODE 6 text decoded by matching cells against the OS font at &C000. */
-        fun screen(): List<String> {
-            val glyphs = (0x20..0x7E).associateBy { code -> (0 until 8).map { machine.bus.peek(0xC000 + (code - 0x20) * 8 + it) } }
-            return (0 until 25).map { row ->
-                (0 until 40).map { column ->
-                    val cell = (0 until 8).map { line ->
-                        var address = machine.ula.video.screenStart + row * 320 + column * 8 + line
-                        if (address >= 0x8000) address -= 0x2000
-                        machine.ram[address].toInt() and 0xFF
-                    }
-                    glyphs[cell]?.toChar() ?: '?'
-                }.joinToString("").trimEnd()
-            }
-        }
+        fun screen(): List<String> = machine.screenText()
     }
 
-    private fun rig(): Rig? {
+    private fun rig(): Rig {
         val os = File(romDirectory, "os.rom")
         val basic = File(romDirectory, "basic.rom")
-        if (!os.isFile || !basic.isFile) {
-            println("Skipping: Electron ROMs not found in $romDirectory")
-            return null
-        }
         return Rig(ElectronMachine(os.readBytes(), basic.readBytes()).apply {
             reset()
             runForTicks(FRAME_TICKS * 100)

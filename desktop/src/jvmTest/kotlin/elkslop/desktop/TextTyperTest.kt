@@ -25,7 +25,7 @@ class TextTyperTest {
 
     @Test
     fun typesEveryMappedCharacterIntoBasic() {
-        val machine = bootedMachine() ?: return
+        val machine = bootedMachine()
         val symbols = "!#$%&'()@=*+<>?-:;,./^|_[]\\~{}"
         val typer = TextTyper()
         assertTrue(typer.enqueue("A\$=\"$symbols\"\nPRINT A\$\nprint 1\n").isEmpty())
@@ -43,7 +43,7 @@ class TextTyperTest {
 
     @Test
     fun capsLockKeyTogglesTheLed() {
-        val machine = bootedMachine() ?: return
+        val machine = bootedMachine()
         assertTrue(machine.ula.capsLockLed, "CAPS LK is on after boot")
         val typer = TextTyper()
         typer.enqueueChord(listOf(ElectronKey.FUNC))
@@ -59,7 +59,7 @@ class TextTyperTest {
 
     @Test
     fun functionKeyChordRunsKeyDefinition() {
-        val machine = bootedMachine() ?: return
+        val machine = bootedMachine()
         val typer = TextTyper()
         typer.enqueue("*KEY1 PRINT 6*7|M\n")
         typer.enqueueChord(listOf(ElectronKey.FUNC, ElectronKey.DIGIT_1))
@@ -71,7 +71,7 @@ class TextTyperTest {
 
     @Test
     fun breakChordHoldsModifierThroughReset() {
-        val machine = bootedMachine() ?: return
+        val machine = bootedMachine()
         val typer = TextTyper()
         var resetAt = -1
         var frame = 0
@@ -96,31 +96,12 @@ class TextTyperTest {
         runForTicks(FRAME_TICKS * 10)
     }
 
-    private fun bootedMachine(): ElectronMachine? {
+    private fun bootedMachine(): ElectronMachine {
         val os = File(romDirectory, "os.rom")
         val basic = File(romDirectory, "basic.rom")
-        if (!os.isFile || !basic.isFile) {
-            println("Skipping: Electron ROMs not found in $romDirectory")
-            return null
-        }
         return ElectronMachine(os.readBytes(), basic.readBytes()).apply {
             reset()
             runForTicks(FRAME_TICKS * 100)
-        }
-    }
-
-    /** MODE 6 text decoded by matching cells against the OS font at &C000. */
-    private fun ElectronMachine.screenText(): List<String> {
-        val glyphs = (0x20..0x7E).associateBy { code -> (0 until 8).map { bus.peek(0xC000 + (code - 0x20) * 8 + it) } }
-        return (0 until 25).map { row ->
-            (0 until 40).map { column ->
-                val cell = (0 until 8).map { line ->
-                    var address = ula.video.screenStart + row * 320 + column * 8 + line
-                    if (address >= 0x8000) address -= 0x2000
-                    ram[address].toInt() and 0xFF
-                }
-                glyphs[cell]?.toChar() ?: '?'
-            }.joinToString("").trimEnd()
         }
     }
 

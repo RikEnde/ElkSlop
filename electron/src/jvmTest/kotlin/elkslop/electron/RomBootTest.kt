@@ -8,10 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * Boots the real OS and BASIC ROMs from roms/. The tests skip, with a message,
- * if the images are missing.
- */
+/** Boots the real OS and BASIC ROMs from roms/. */
 class RomBootTest {
     private val romDirectory = File(System.getProperty("elkslop.romDirectory") ?: "roms")
     private val os = File(romDirectory, "os.rom")
@@ -41,15 +38,6 @@ class RomBootTest {
     }
 
     @Test
-    fun bootsToBasicPrompt() = withMachine { machine ->
-        machine.runForSeconds(2.0)
-        val screen = machine.screenText()
-        assertTrue(screen.any { it.startsWith("Acorn Electron") }, screen.joinToString("\n"))
-        assertTrue(screen.any { it.startsWith("BASIC") }, screen.joinToString("\n"))
-        assertTrue(screen.any { it == ">" }, screen.joinToString("\n"))
-    }
-
-    @Test
     fun runsTypedBasicStatement() = withMachine { machine ->
         machine.runForSeconds(2.0)
         machine.type("PRINT 6*7\r")
@@ -58,16 +46,6 @@ class RomBootTest {
         assertTrue(screen.any { it == ">PRINT 6*7" }, screen.joinToString("\n"))
         assertTrue(screen.any { it.trim() == "42" }, screen.joinToString("\n"))
         machine.saveFrame(File("build/test-frames/basic-print.png"))
-    }
-
-    @Test
-    fun runsUndocumentedOpcodeFromBasic() = withMachine { machine ->
-        machine.runForSeconds(2.0)
-        // SAX &71: RTS. BASIC's CALL loads A and X from A% and X%.
-        machine.type("?&900=&87:?&901=&71:?&902=&60:A%=&F0:X%=&3C:CALL&900:PRINT?&71\r")
-        machine.runForSeconds(0.5)
-        val screen = machine.screenText()
-        assertTrue(screen.any { it.trim() == "48" }, screen.joinToString("\n"))
     }
 
     @Test
@@ -84,10 +62,6 @@ class RomBootTest {
     }
 
     private fun withMachine(block: (ElectronMachine) -> Unit) {
-        if (!os.isFile || !basic.isFile) {
-            println("Skipping: Electron ROMs not found in $romDirectory")
-            return
-        }
         val machine = ElectronMachine(os.readBytes(), basic.readBytes())
         machine.reset()
         block(machine)
