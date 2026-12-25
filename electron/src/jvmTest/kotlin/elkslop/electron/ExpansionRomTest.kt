@@ -44,7 +44,6 @@ class ExpansionRomTest {
         val text = screen.joinToString("\n")
         assertTrue(screen.any { it.startsWith("Welcome") && it.endsWith("(04)") }, text)
         assertTrue(screen.any { it.startsWith("!BOOT") && "Help" in it }, text)
-        machine.saveFrame(File("build/test-frames/plus3-cat.png"))
     }
 
     @Test

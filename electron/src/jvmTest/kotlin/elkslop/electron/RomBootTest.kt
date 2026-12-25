@@ -45,7 +45,6 @@ class RomBootTest {
         val screen = machine.screenText()
         assertTrue(screen.any { it == ">PRINT 6*7" }, screen.joinToString("\n"))
         assertTrue(screen.any { it.trim() == "42" }, screen.joinToString("\n"))
-        machine.saveFrame(File("build/test-frames/basic-print.png"))
     }
 
     @Test

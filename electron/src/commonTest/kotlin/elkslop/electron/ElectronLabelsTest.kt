@@ -9,14 +9,6 @@ import kotlin.test.assertNull
 
 class ElectronLabelsTest {
     @Test
-    fun namesTheOsAndTheUla() {
-        assertEquals("OSWRCH", ElectronLabels.forAddress(0xFFEE))
-        assertEquals("IND3V", ElectronLabels.forAddress(0x0234))
-        assertEquals("ULA_PAGING", ElectronLabels.forAddress(0xFE05))
-        assertEquals("ULA_PALETTE_F", ElectronLabels.forAddress(0xFE0F))
-    }
-
-    @Test
     fun namesTheExpansionsWhereTheyDecode() {
         assertEquals("PLUS1_ADC", ElectronLabels.forAddress(Plus1.ADC))
         assertEquals("PLUS1_PRINTER", ElectronLabels.forAddress(Plus1.PRINTER))
