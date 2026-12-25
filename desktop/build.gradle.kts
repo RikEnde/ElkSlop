@@ -5,8 +5,8 @@ plugins {
     kotlin("multiplatform")
 }
 
-// The desktop front end is JVM-only (Swing + javax.sound). All emulation lives
-// in the platform-independent :electron and :cpu modules.
+// The desktop front end is JVM-only (Swing). It is only the window: :host runs the
+// machine, and all emulation lives in the platform-independent :electron and :cpu.
 kotlin {
     jvm {
         // Java 17 bytecode and API, whichever JDK runs the build, so the jar runs on 17+.
@@ -18,32 +18,10 @@ kotlin {
 
     sourceSets {
         jvmMain.dependencies {
-            implementation(project(":electron"))
-            implementation(project(":debugger"))
-            implementation(project(":devkit"))
-            implementation(project(":dap"))
+            implementation(project(":host"))
         }
         jvmTest.dependencies { implementation(kotlin("test")) }
     }
-}
-
-// The ROMs go in the jar, so the emulator runs from any directory (--roms DIR
-// still overrides them). Only the ones the models need: roms/ may hold others.
-val romResources = tasks.register<Sync>("romResources") {
-    from(rootProject.file("roms")) {
-        include("os.rom", "basic.rom", "plus1.rom", "adfs.rom")
-        into("elkslop/roms")
-    }
-    into(layout.buildDirectory.dir("generated/romResources"))
-}
-kotlin.sourceSets.getByName("jvmMain").resources.srcDir(romResources)
-
-// Files the tests read from the repository, so Gradle reruns them when one changes.
-// The ROMs already count, as resources.
-tasks.withType<Test>().configureEach {
-    inputs.files(
-        listOf("tapes/intro-english.uef", "discs/welcome.adf", "programs/greeting.asm", "programs/hello.bas").map { rootProject.file(it) },
-    ).withPropertyName("testMedia")
 }
 
 val mainCompilation = kotlin.jvm().compilations.getByName("main")

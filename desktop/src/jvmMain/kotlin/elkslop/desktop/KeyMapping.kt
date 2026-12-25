@@ -4,6 +4,8 @@
 package elkslop.desktop
 
 import elkslop.electron.ElectronKey
+import elkslop.host.CharacterKeys
+import elkslop.host.NaturalStroke
 import java.awt.event.KeyEvent
 
 /**
@@ -14,9 +16,8 @@ import java.awt.event.KeyEvent
  * and = is Shift+-. On macOS, Java derives letter and digit key codes from the
  * host layout and punctuation from the physical key.
  *
- * Pasted text goes through [forCharacter], which picks the Electron key and
- * modifiers that produce each character. The Natural layout uses it too, through
- * [naturalStroke] and [NaturalKeyboard].
+ * In the Natural layout, [naturalStroke] finds the Electron key and modifiers for
+ * the character the host made, from [CharacterKeys].
  */
 object KeyMapping {
     private val physical: Map<Int, ElectronKey> = buildMap {
@@ -56,53 +57,6 @@ object KeyMapping {
 
     fun forKeyCode(keyCode: Int): ElectronKey? = physical[keyCode]
 
-    /** A key to press for a typed character, with any modifier it needs. */
-    data class Stroke(val key: ElectronKey, val shift: Boolean, val control: Boolean = false)
-
-    private val unshifted = mapOf(
-        ' ' to ElectronKey.SPACE, '\n' to ElectronKey.RETURN, '\r' to ElectronKey.RETURN,
-        '-' to ElectronKey.MINUS, ':' to ElectronKey.COLON, ';' to ElectronKey.SEMICOLON,
-        ',' to ElectronKey.COMMA, '.' to ElectronKey.PERIOD, '/' to ElectronKey.SLASH,
-    )
-    private val shifted = mapOf(
-        '!' to ElectronKey.DIGIT_1, '"' to ElectronKey.DIGIT_2, '#' to ElectronKey.DIGIT_3,
-        '$' to ElectronKey.DIGIT_4, '%' to ElectronKey.DIGIT_5, '&' to ElectronKey.DIGIT_6,
-        '\'' to ElectronKey.DIGIT_7, '(' to ElectronKey.DIGIT_8, ')' to ElectronKey.DIGIT_9,
-        '@' to ElectronKey.DIGIT_0, '=' to ElectronKey.MINUS, '*' to ElectronKey.COLON,
-        '+' to ElectronKey.SEMICOLON, '<' to ElectronKey.COMMA, '>' to ElectronKey.PERIOD,
-        '?' to ElectronKey.SLASH, '^' to ElectronKey.LEFT, '|' to ElectronKey.RIGHT,
-        '_' to ElectronKey.DOWN, '£' to ElectronKey.UP, '[' to ElectronKey.COPY,
-    )
-    private val controlled = mapOf(
-        '~' to ElectronKey.LEFT, '\\' to ElectronKey.RIGHT, '{' to ElectronKey.UP,
-        '}' to ElectronKey.DOWN, ']' to ElectronKey.COPY,
-    )
-
-    /**
-     * Stroke for [char], or null if the Electron cannot type it.
-     * With CAPS LK on, unshifted letters are capitals and Shift gives lower case.
-     */
-    fun forCharacter(char: Char, capsLock: Boolean): Stroke? {
-        if (char in 'A'..'Z') return Stroke(ElectronKey.valueOf(char.toString()), shift = !capsLock)
-        if (char in 'a'..'z') return Stroke(ElectronKey.valueOf(char.uppercase()), shift = capsLock)
-        if (char in '0'..'9') return Stroke(ElectronKey.valueOf("DIGIT_$char"), shift = false)
-        unshifted[char]?.let { return Stroke(it, shift = false) }
-        shifted[char]?.let { return Stroke(it, shift = true) }
-        controlled[char]?.let { return Stroke(it, shift = false, control = true) }
-        return null
-    }
-
-    /**
-     * A key press in the Natural layout. A null modifier follows what the host
-     * is holding; true or false overrides it while the key is down.
-     */
-    data class NaturalStroke(
-        val key: ElectronKey,
-        val shift: Boolean? = null,
-        val control: Boolean? = null,
-        val func: Boolean? = null,
-    )
-
     /** The Electron modifier a host key stands for, in the Natural layout. */
     fun naturalModifier(keyCode: Int): ElectronKey? =
         physical[keyCode]?.takeIf { it == ElectronKey.SHIFT || it == ElectronKey.CONTROL || it == ElectronKey.FUNC }
@@ -114,21 +68,16 @@ object KeyMapping {
      */
     fun naturalStroke(keyCode: Int, char: Char, control: Boolean, alt: Boolean): NaturalStroke? {
         byPosition(keyCode)?.takeIf { keyCode in positionalInNatural }?.let { return NaturalStroke(it) }
-        deadKeys[keyCode]?.let { return symbolStroke(it, alt) }
+        deadKeys[keyCode]?.let { return CharacterKeys.naturalStroke(it, alt) }
         // Ctrl and Alt/FUNC combine with the key itself, whatever character the host makes.
         if (control && !alt) return byPosition(keyCode)?.let { NaturalStroke(it) }
         if (char in 'a'..'z' || char in 'A'..'Z') return NaturalStroke(ElectronKey.valueOf(char.uppercase()))
         if (alt && char in '0'..'9') return byPosition(keyCode)?.let { NaturalStroke(it) }
-        symbolStroke(char, alt)?.let { return it }
+        CharacterKeys.naturalStroke(char, alt)?.let { return it }
         // Option+A is a character the Electron lacks, but with FUNC it's a BASIC
         // keyword. An accented letter is what follows a dead key: type its letter.
         if (alt || keyCode in KeyEvent.VK_A..KeyEvent.VK_Z) return byPosition(keyCode)?.let { NaturalStroke(it) }
         return null
-    }
-
-    private fun symbolStroke(char: Char, alt: Boolean): NaturalStroke? {
-        val stroke = forCharacter(char, capsLock = true) ?: return null
-        return NaturalStroke(stroke.key, stroke.shift, stroke.control, if (alt) false else null)
     }
 
     /** The physical mapping, without the host keys that stand in for cursor symbols. */
