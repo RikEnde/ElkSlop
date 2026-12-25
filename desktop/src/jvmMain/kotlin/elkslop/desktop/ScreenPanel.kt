@@ -4,6 +4,7 @@
 package elkslop.desktop
 
 import elkslop.electron.UlaVideo
+import elkslop.host.Emulator
 import java.awt.Color
 import java.awt.Dimension
 import java.awt.Graphics

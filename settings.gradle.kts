@@ -13,4 +13,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "elkslop"
-include(":cpu", ":electron", ":debugger", ":devkit", ":dap", ":desktop")
+include(":cpu", ":electron", ":debugger", ":devkit", ":dap", ":host", ":desktop")

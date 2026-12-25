@@ -1,18 +1,22 @@
 # Elkslop
 
 An Acorn Electron emulator being built in Kotlin, with tools to write programs
-for it on the host. It has five modules:
+for it on the host. It has seven modules:
 
 - `cpu`: a standalone NMOS 6502 CPU, all 256 opcodes, with a disassembler and
   the core of a debugger.
 - `electron`: the ULA, memory map, machine clock, and a headless `ElectronMachine`
   that boots the real OS and BASIC ROMs, with the Plus 1 and Plus 3 expansions.
 - `debugger`: a Swing debugger window for any machine built on `cpu`.
+- `dap`: a Debug Adapter Protocol server, so editors can debug programs on any
+  machine the `debugger` can.
 - `devkit`: cross-development. A BBC BASIC tokeniser, a 6502 assembler in
   the syntax of BASIC's inline assembler, and a writer for UEF tapes, so a
   program written in `programs/` loads on the Electron with `CHAIN` or `*LOAD`.
-- `desktop`: a JVM window (Swing) with keyboard, sound, paste-as-typing, a
-  cassette recorder, disc drives, cartridges, a printer port and the debugger.
+- `host`: runs an Electron in real time without a window: the emulation thread,
+  sound, typing, tape, disc and state files, the options and headless runs.
+- `desktop`: the window (Swing) around `host`, with menus, the keyboard and the
+  debugger.
 
 The OS and BASIC ROMs are included (see [ROMs](#roms)), so it runs straight
 after cloning, and so are the ROMs for the Plus 1 and Plus 3. So are some
@@ -353,11 +357,11 @@ targets.
 
 JVM is one way to run the same core, not a requirement of its design. The shared
 unit tests also run as native executables. Loading test fixtures, ROM files and
-tapes lives in `jvmTest`; its JVM file APIs are not production dependencies. Only the
-`desktop` front end and the `debugger` window are JVM-only, because they use Swing
-(and the front end `javax.sound`). The `devkit` is a host tool: its tokeniser,
-assembler and tape writer are common Kotlin, but it declares only a JVM target,
-where its command line reads and writes files.
+tapes lives in `jvmTest`; its JVM file APIs are not production dependencies. The
+`desktop` front end and the `debugger` window are JVM-only, because they use Swing,
+and so is `dap`, which uses Java's sockets. `host` and `devkit` keep what they can
+in common Kotlin (typing and the keyboard; the tokeniser, assembler and tape
+writer), but declare only a JVM target, for files, threads and `javax.sound`.
 
 ## Build and test
 
@@ -365,7 +369,7 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0
 and verifies its archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :electron:jvmTest :debugger:jvmTest :devkit:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :electron:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :host:jvmTest :desktop:jvmTest
 ```
 
 On this development machine, a local JDK is available without a global install:
@@ -630,10 +634,10 @@ machine with a `DebugTarget`. It depends on `debugger` and nothing else.
 - `DapSession.kt`: answers the editor's requests and turns snapshots into its
   events, on a thread of its own.
 - `DapHost.kt`: what the emulator provides: building and running a source, and
-  its line table. Elkslop's is `EditorHost.kt` in `desktop`.
+  its line table. Elkslop's is `EditorHost.kt` in `host`.
 - `Json.kt`: a small JSON reader and writer.
 
-`desktop` tests play an editor's part over a socket, debugging `greeting.asm` on
+`host` tests play an editor's part over a socket, debugging `greeting.asm` on
 the real ROMs.
 
 ## Devkit module
@@ -661,14 +665,16 @@ on the host. It depends on `cpu`, for the opcode table, and nothing else.
 
 The tests check the keyword table against the one in the BASIC ROM, every
 documented opcode against the disassembler, and the CRC against Acorn's own
-cassettes. Against the real ROMs in `desktop`, they type a program into BASIC
+cassettes. Against the real ROMs in `host`, they type a program into BASIC
 and compare what it stores with the tokeniser's output byte for byte, and load
 and run BASIC and machine code from the devkit's tapes.
 
-## Desktop front end
+## Host module
 
-`desktop/src/jvmMain/kotlin/elkslop/desktop` is JVM-only and uses only the JDK
-(Swing and `javax.sound`). It contains no emulation logic.
+`host` runs a machine for a front end, and uses no Swing or AWT, so another front
+end can be built on it. It contains no emulation logic. What needs no Java is in
+`host/src/commonMain/kotlin/elkslop/host`, the rest in
+`host/src/jvmMain/kotlin/elkslop/host`, using only the JDK.
 
 - `Emulator.kt`: runs the machine on its own thread, one frame at a time. Other
   threads send it commands through a queue and read finished frames. With sound,
@@ -676,16 +682,14 @@ and run BASIC and machine code from the devkit's tapes.
   master clock (about 67 ms of buffer). Without sound, it sleeps to match
   emulated time to wall time. With Fast Loading on, it doesn't pace at all while
   the machine reads a tape. If the CPU executes a JAM opcode (which halts a
-  real 6502) or the machine stops on an error, it pauses and a dialog explains
-  how to recover.
-- `ScreenPanel.kt`: draws the 640 x 256 frame doubled vertically (5:4),
-  letterboxed, with nearest-neighbour scaling.
+  real 6502) or the machine stops on an error, it pauses and tells its
+  `Listener`, the front end.
 - `AudioOutput.kt`: 48 kHz 16-bit mono. The ULA resamples its one-bit speaker
   output by averaging over each sample period (`UlaSound.startSampling`).
 - `NaturalKeyboard.kt`: the Natural layout's modifier overrides and event queue.
-- `KeyMapping.kt`, `TextTyper.kt`: host key mappings, and the typist behind
-  paste-as-typing and the Keys menu (each key held for 3 frames, released for 3,
-  with a longer pause after RETURN; modifiers go down two frames before the last key).
+- `CharacterKeys.kt`, `TextTyper.kt`: which keys type a character, and the typist
+  behind paste-as-typing and the Keys menu (each key held for 3 frames, released for
+  3, with a longer pause after RETURN; modifiers go down two frames before the last key).
 - `DiscFile.kt`: reads and writes `.adf` and `.adl` disc images.
 - `StateFile.kt`: reads and writes save states (gzipped `ElectronSnapshot`s),
   and knows where the state to resume from is kept: `~/Library/Application
@@ -694,25 +698,38 @@ and run BASIC and machine code from the devkit's tapes.
 - `TapeFile.kt`: reads UEF images, gzipped or plain. `Cassette.kt` builds a
   BASIC or assembler source onto a tape with the `devkit`, for Insert Tape,
   `--tape` and `--run`, and knows what to type to run it.
-- `EmulatorWindow.kt`, `Main.kt`: menus, options, ROM loading, the headless
-  `--disassemble` run, and the host's own Swing look and feel. The Debug
-  menu opens the `debugger` module's window on `Emulator.debugTarget`, with
-  `ElectronLabels` (in `electron`) naming the OS entry points, vectors and ULA
-  registers.
-- `AppIcon.kt`: the pixel-art acorn used as the window and Dock icon, drawn
-  from a 32 x 32 grid in code. `IconExport.kt` writes it out for `jpackage`.
+- `MediaFiles.kt`: where to look for tapes and discs, and cartridge images.
+- `Options.kt`, `Roms.kt`, `Headless.kt`: the command line, ROM loading, and the run
+  without a window behind `--disassemble`.
+- `EditorHost.kt`: debugs assembler sources from an editor, for `--debug-port`.
 
-`desktop` tests type every mappable symbol into BASIC on the real ROMs and check
+`host` tests type every mappable symbol into BASIC on the real ROMs and check
 the result on screen. They also check that SHIFT + CAPS LK toggles caps lock
 (and CAPS LK alone doesn't), that FUNC + 1 runs a `*KEY1` definition, that
 CTRL stays held through a CTRL + BREAK reset, that the Natural layout keeps every
 symbol however fast the keys roll over, that tape images load gzipped or
 plain, that Fast Loading loads a whole program quickly and speeds up only while a
 tape is playing, that `--disassemble` and `--break` parse and run (stopping in
-the OS's IRQ handler), that programs built from source load and run, that the
-icon renders, that `--model` and the disc, cartridge and printer options parse
-and work, that `--boot` boots the Welcome disc, and that save states write and
-read back and which options start afresh.
+the OS's IRQ handler), that programs built from source load and run, that
+`--model` and the disc, cartridge and printer options parse and work, that
+`--boot` boots the Welcome disc, that a changed disc is saved to its file, and that
+save states write and read back and which options start afresh.
+
+## Desktop front end
+
+`desktop/src/jvmMain/kotlin/elkslop/desktop` is the Swing window around `host`.
+
+- `EmulatorWindow.kt`, `Main.kt`: menus and dialogs, start-up, and the host's own
+  Swing look and feel. The Debug menu opens the `debugger` module's window on
+  `Emulator.debugTarget`, with `ElectronLabels` (in `electron`) naming the OS entry
+  points, vectors and ULA registers.
+- `ScreenPanel.kt`: draws the 640 x 256 frame doubled vertically (5:4),
+  letterboxed, with nearest-neighbour scaling.
+- `KeyMapping.kt`: the host's keys to the Electron's, for both keyboard layouts.
+- `AppIcon.kt`: the pixel-art acorn used as the window and Dock icon, drawn
+  from a 32 x 32 grid in code. `IconExport.kt` writes it out for `jpackage`.
+
+`desktop` tests check the key mappings and that the icon renders.
 
 ## License
 
@@ -754,7 +771,7 @@ they relate to our ROMs.
 
 `roms/os.rom` and `roms/basic.rom` are the Electron ROM images, each 16 KiB,
 included in the repository so the emulator works straight after cloning. The
-ROM tests use them, and the desktop build copies them into its jar and app. They
+ROM tests use them, and the `host` build puts them in its jar, and so in the app. They
 are not packaged into the `cpu` or `electron` libraries. They are © Acorn and
 not covered by Elkslop's licence (see [License](#license)).
 
