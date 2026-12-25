@@ -20,8 +20,8 @@ class Cassette(val tape: UefTape, val runCommand: String) {
 
     companion object {
         /**
-         * [file] as a tape. A BBC BASIC (.bas) or assembler (.asm) source is
-         * built onto a tape first, and runs with `CHAIN"NAME"`, or `*LOAD NAME`
+         * [file] as a tape. A BBC BASIC (.bas) or assembler (.asm) source, or
+         * machine code (.bin@1D00), is put onto a tape first, and runs with `CHAIN"NAME"`, or `*LOAD NAME`
          * and `CALL`;
          * anything else is read as a UEF image, and runs with `CHAIN""`, which
          * loads the first program on the tape.
@@ -29,7 +29,7 @@ class Cassette(val tape: UefTape, val runCommand: String) {
          * @throws IOException if the file can't be read, built or isn't a tape.
          */
         fun open(file: File): Cassette {
-            if (file.extension.lowercase() !in Devkit.SOURCE_EXTENSIONS) {
+            if (!Devkit.canBuild(file)) {
                 return Cassette(TapeFile.load(file), "CHAIN\"\"")
             }
             val program = try {

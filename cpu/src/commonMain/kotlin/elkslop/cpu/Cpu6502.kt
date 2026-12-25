@@ -15,8 +15,6 @@ import elkslop.cpu.Operation.*
  * hijacking are not implemented. See README for the interrupt sampling contract.
  *
  * All 256 opcodes execute, including the undocumented ones, as on the real chip.
- * Set [rejectUndocumentedOpcodes] to throw [UndocumentedOpcodeException] instead,
- * which is useful for catching a program (or emulator) that ran into data.
  */
 class Cpu6502(private val bus: MemoryBus) {
     var accumulator: Int = 0
@@ -35,9 +33,6 @@ class Cpu6502(private val bus: MemoryBus) {
     /** CPU bus cycles since construction; excludes machine-inserted wait states. */
     var totalCycles: Long = 0
         private set
-
-    /** Strict mode: throw after fetching an undocumented opcode instead of running it. */
-    var rejectUndocumentedOpcodes: Boolean = false
 
     /**
      * True after a JAM opcode. A halted CPU ignores IRQ and NMI; each [step]
@@ -148,12 +143,7 @@ class Cpu6502(private val bus: MemoryBus) {
             interrupt(0xFFFE)
         } else {
             lastStep = StepKind.INSTRUCTION
-            val instructionAddress = programCounter
-            val opcode = fetchByte()
-            val instruction = InstructionSet.instructions[opcode]!!
-            if (!instruction.documented && rejectUndocumentedOpcodes) {
-                throw UndocumentedOpcodeException(opcode, instructionAddress)
-            }
+            val instruction = InstructionSet.instructions[fetchByte()]!!
             val previousInterruptDisable = flag(StatusFlag.INTERRUPT_DISABLE)
             execute(instruction)
 
