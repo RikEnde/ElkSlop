@@ -591,8 +591,8 @@ and saves a program to a blank tape, then loads it back on a fresh machine
 through a UEF image. Save state tests restore a Plus 1 + Plus 3 saved mid-way
 through saving to disc, and a machine recording a tape, and check that each runs
 on in step with the original, tick for tick, frame for frame.
-Frames are written to `electron/build/test-frames/`. The tests fail if the ROMs,
-tape or disc they use are missing.
+The colour bars are also saved as a picture in `electron/build/test-frames/`. The
+tests fail if the ROMs, tape or disc they use are missing.
 
 For the expansions, the tests read and write sectors through the 1770 at both
 densities, format a track, check the blank disc's free space map against ADFS's
@@ -708,8 +708,8 @@ the result on screen. They also check that SHIFT + CAPS LK toggles caps lock
 (and CAPS LK alone doesn't), that FUNC + 1 runs a `*KEY1` definition, that
 CTRL stays held through a CTRL + BREAK reset, that the Natural layout keeps every
 symbol however fast the keys roll over, that tape images load gzipped or
-plain, that Fast Loading loads a whole program quickly and speeds up only while a
-tape is playing, that `--disassemble` and `--break` parse and run (stopping in
+plain, that Fast Loading loads a whole program and hurries only while a tape
+plays or records, that `--disassemble` and `--break` parse and run (stopping in
 the OS's IRQ handler), that programs built from source load and run, that
 `--model` and the disc, cartridge and printer options parse and work, that
 `--boot` boots the Welcome disc, that a changed disc is saved to its file, and that
@@ -729,7 +729,7 @@ save states write and read back and which options start afresh.
 - `AppIcon.kt`: the pixel-art acorn used as the window and Dock icon, drawn
   from a 32 x 32 grid in code. `IconExport.kt` writes it out for `jpackage`.
 
-`desktop` tests check the key mappings and that the icon renders.
+`desktop` tests check the key mappings.
 
 ## License
 

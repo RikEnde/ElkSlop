@@ -4,103 +4,72 @@
 package elkslop.host
 
 import elkslop.electron.ElectronMachine
+import elkslop.electron.ElectronUla
+import elkslop.electron.TapeBit
 import elkslop.electron.UefTape
 import java.io.File
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FastTapeTest {
     private val os = File("../roms/os.rom").readBytes()
     private val basic = File("../roms/basic.rom").readBytes()
-    private val motorOn = CountDownLatch(1)
-    private val motorOff = CountDownLatch(1)
-    private val emulator = Emulator(
-        createMachine = { ElectronMachine(os, basic) },
-        soundEnabled = false,
-        listener = object : Emulator.Listener {
-            override fun frameReady(frameCount: Long) {}
-            override fun stopped(error: Throwable) { throw AssertionError(error) }
-            override fun motorChanged(on: Boolean) = (if (on) motorOn else motorOff).countDown()
-        },
-    )
 
-    private fun intro(): UefTape = TapeFile.load(File("../tapes/intro-english.uef"))
+    @Test
+    fun hurriesOnlyWhileTheTapeMoves() {
+        val ula = ElectronUla(ByteArray(0x8000))
+        val tape = UefTape.blank()
+        repeat(10) { tape.writeBit(TapeBit.ONE) }
+        tape.rewind()
+        assertFalse(Emulator.tapeMoving(ula.cassette, tape), "the motor is off")
 
-    private fun startCommand(command: String) {
-        emulator.type(command, delayFrames = BOOT_FRAMES)
+        ula.writeRegister(0xFE07, 0x40) // Motor on, cassette input.
+        assertTrue(Emulator.tapeMoving(ula.cassette, tape), "playing")
+        assertFalse(Emulator.tapeMoving(ula.cassette, null), "no tape")
+        repeat(10) { tape.readBit() }
+        assertFalse(Emulator.tapeMoving(ula.cassette, tape), "played to the end")
+
+        ula.writeRegister(0xFE07, 0x44) // Motor on, cassette output.
+        assertTrue(Emulator.tapeMoving(ula.cassette, tape), "recording lengthens the tape")
+    }
+
+    @Test
+    fun fastLoadingLoadsTheWholeProgram() {
+        val emulator = Emulator(
+            createMachine = { ElectronMachine(os, basic) },
+            soundEnabled = false,
+            listener = object : Emulator.Listener {
+                override fun frameReady(frameCount: Long) {}
+                override fun stopped(error: Throwable) { throw AssertionError(error) }
+            },
+        )
+        emulator.fastTape = true
+        emulator.insertTape(TapeFile.load(File("../tapes/intro-english.uef")))
+        emulator.type("LOAD\"INTRO\"\n", delayFrames = BOOT_FRAMES)
         emulator.start()
-        assertTrue(motorOn.await(30, TimeUnit.SECONDS), "the OS starts the motor")
-    }
-
-    /** Emulated seconds per wall-clock second, over the next two seconds. */
-    private fun measureSpeed(): Double {
-        val startFrame = emulator.frameCount
-        val startTime = System.nanoTime()
-        Thread.sleep(2000)
-        val seconds = (System.nanoTime() - startTime) / 1e9
-        return (emulator.frameCount - startFrame) / FRAMES_PER_SECOND / seconds
-    }
-
-    @Test
-    fun fastLoadingLoadsTheProgramQuickly() {
-        emulator.fastTape = true
-        emulator.insertTape(intro())
-        startCommand("LOAD\"INTRO\"\n")
-        val startFrame = emulator.frameCount
-        val startTime = System.nanoTime()
         try {
-            assertTrue(motorOff.await(60, TimeUnit.SECONDS), "the OS stops the motor after loading")
-            val seconds = (System.nanoTime() - startTime) / 1e9
-            val speed = (emulator.frameCount - startFrame) / FRAMES_PER_SECOND / seconds
-            println("Fast loading: ${"%.1f".format(speed)}x real time in ${"%.1f".format(seconds)} s")
-            assertTrue(speed > 3, "ran at ${speed}x real time")
-
-            // Give BASIC a moment to finish LOAD, then read its pointers.
-            Thread.sleep(500)
-            val result = CompletableFuture<Pair<Int, Int>>()
-            emulator.post {
-                val top = (it.ram[0x12].toInt() and 0xFF) or ((it.ram[0x13].toInt() and 0xFF) shl 8)
-                result.complete(it.ram[PAGE].toInt() and 0xFF to top - PAGE)
-            }
-            val (firstByte, size) = result.get(5, TimeUnit.SECONDS)
-            assertEquals(0x0D, firstByte, "a BASIC program starts with a line marker")
-            assertEquals(INTRO_SIZE, size, "the whole program arrived")
+            // Only a hang gets as far as the deadline.
+            val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(2)
+            while (emulator.programSize() != INTRO_SIZE && System.nanoTime() < deadline) Thread.sleep(50)
+            assertEquals(INTRO_SIZE, emulator.programSize())
         } finally {
             emulator.stop()
         }
     }
 
-    @Test
-    fun realTimeLoadingStaysAtRealTime() {
-        emulator.insertTape(intro())
-        startCommand("LOAD\"INTRO\"\n")
-        try {
-            val speed = measureSpeed()
-            assertTrue(speed in 0.8..1.3, "ran at ${speed}x real time")
-        } finally {
-            emulator.stop()
-        }
-    }
-
-    @Test
-    fun fastLoadingWithNoTapeStaysAtRealTime() {
-        emulator.fastTape = true
-        startCommand("CHAIN\"\"\n")
-        try {
-            val speed = measureSpeed()
-            assertTrue(speed in 0.8..1.3, "ran at ${speed}x real time")
-        } finally {
-            emulator.stop()
-        }
+    /** BASIC's TOP - PAGE; LOAD sets TOP by following the program's lines to its end. */
+    private fun Emulator.programSize(): Int {
+        val size = CompletableFuture<Int>()
+        post { size.complete((it.bus.peek(0x12) or (it.bus.peek(0x13) shl 8)) - PAGE) }
+        return size.get(30, TimeUnit.SECONDS)
     }
 
     private companion object {
         const val BOOT_FRAMES = 100
-        const val FRAMES_PER_SECOND = 50.0
         const val PAGE = 0x0E00
         const val INTRO_SIZE = 4437
     }

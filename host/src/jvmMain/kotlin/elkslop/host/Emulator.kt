@@ -12,6 +12,7 @@ import elkslop.electron.ElectronKey
 import elkslop.electron.ElectronMachine
 import elkslop.electron.ElectronSnapshot
 import elkslop.electron.UefTape
+import elkslop.electron.UlaCassette
 import elkslop.electron.UlaVideo
 import java.io.File
 import java.io.FileOutputStream
@@ -475,7 +476,7 @@ class Emulator(
                 }
 
                 val count = machine.ula.sound.drainSamples(samples)
-                if (fastTape && tapeMoving()) {
+                if (fastTape && tapeMoving(machine.ula.cassette, tape)) {
                     audio?.rest()
                     paceStart = System.nanoTime()
                     paceTicks = 0
@@ -497,12 +498,6 @@ class Emulator(
         } finally {
             audio?.close()
         }
-    }
-
-    /** The tape is being read or recorded; past the end of a tape being read, there's nothing to hurry towards. */
-    private fun tapeMoving(): Boolean {
-        val cassette = machine.ula.cassette
-        return tape != null && (cassette.transmitting || cassette.receiving && tape?.atEnd == false)
     }
 
     /**
@@ -567,6 +562,10 @@ class Emulator(
 
     companion object {
         const val SAMPLE_RATE = 48_000
+
+        /** The tape is being read or recorded; past the end of a tape being read, there's nothing to hurry towards. */
+        internal fun tapeMoving(cassette: UlaCassette, tape: UefTape?): Boolean =
+            tape != null && (cassette.transmitting || cassette.receiving && !tape.atEnd)
 
         private fun discFileNote(drive: Int) = "disc$drive.file"
         private fun discProtectedNote(drive: Int) = "disc$drive.protected"

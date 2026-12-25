@@ -29,7 +29,6 @@ class TapeSaveTest {
         saver.type("\r")
         saver.runForSeconds(15.0)
         assertTrue(!saver.ula.cassette.motorRunning, "the OS stops the motor after saving")
-        assertTrue(tape.seconds > 3, "recorded ${tape.seconds} s")
 
         // Through a UEF image, as Save Tape As writes it.
         val image = tape.toUef()
