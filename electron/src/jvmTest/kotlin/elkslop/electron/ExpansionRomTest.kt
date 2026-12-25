@@ -11,8 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * The Plus 1 and Plus 3 on the real ROMs from roms/: the Expansion ROM and
- * ADFS drive them as they would the hardware. Skipped, with a message, if the
- * ROMs are missing.
+ * ADFS drive them as they would the hardware.
  */
 class ExpansionRomTest {
     private val romDirectory = File(System.getProperty("elkslop.romDirectory") ?: "roms")
@@ -21,7 +20,7 @@ class ExpansionRomTest {
     @Test
     fun eachModelBootsWithItsRoms() {
         for (model in ElectronModel.entries) {
-            val machine = machine(model) ?: return
+            val machine = machine(model)
             machine.runForSeconds(2.5)
             machine.type("*HELP\r")
             machine.runForSeconds(1.0)
@@ -36,7 +35,7 @@ class ExpansionRomTest {
 
     @Test
     fun adfsCataloguesTheWelcomeDisc() {
-        val machine = machine(ElectronModel.PLUS_3) ?: return
+        val machine = machine(ElectronModel.PLUS_3)
         machine.plus3!!.fdc.drives[0].disc = Disc.parse(welcome.readBytes(), 1)
         machine.runForSeconds(2.5)
         machine.type("*CAT\r")
@@ -50,7 +49,7 @@ class ExpansionRomTest {
 
     @Test
     fun savesAndLoadsAProgramOnABlankDisc() {
-        val machine = machine(ElectronModel.PLUS_3) ?: return
+        val machine = machine(ElectronModel.PLUS_3)
         val disc = Disc.blank(sides = 1)
         machine.plus3!!.fdc.drives[0].disc = disc
         machine.runForSeconds(2.5)
@@ -76,7 +75,7 @@ class ExpansionRomTest {
 
     @Test
     fun plus1ReadsTheJoysticks() {
-        val machine = machine(ElectronModel.PLUS_1) ?: return
+        val machine = machine(ElectronModel.PLUS_1)
         val plus1 = machine.plus1!!
         machine.runForSeconds(2.5)
         plus1.joysticks[0].x = 0 // Full right.
@@ -90,7 +89,7 @@ class ExpansionRomTest {
 
     @Test
     fun plus1PrintsToItsPrinterPort() {
-        val machine = machine(ElectronModel.PLUS_1) ?: return
+        val machine = machine(ElectronModel.PLUS_1)
         val printed = StringBuilder()
         machine.plus1!!.printer = { printed.append(it.toChar()) }
         machine.runForSeconds(2.5)
@@ -109,23 +108,18 @@ class ExpansionRomTest {
         // CMP #1: BNE out: PHA: LDA #42: STA &70: PLA: out RTS
         listOf(0xC9, 0x01, 0xD0, 0x06, 0x48, 0xA9, 42, 0x85, 0x70, 0x68, 0x60).forEachIndexed { i, b -> rom[0x20 + i] = b.toByte() }
         for (slot in 0..1) {
-            val machine = machine(ElectronModel.PLUS_1) ?: return
+            val machine = machine(ElectronModel.PLUS_1)
             machine.plus1!!.cartridges[slot] = Cartridge(rom)
             machine.runForSeconds(2.5)
             assertEquals(42, machine.ram[0x70].toInt(), "slot $slot")
         }
-        val machine = machine(ElectronModel.ELECTRON) ?: return
+        val machine = machine(ElectronModel.ELECTRON)
         machine.runForSeconds(2.5)
         assertFalse(machine.ram[0x70].toInt() == 42, "no Plus 1, no cartridge")
     }
 
-    private fun machine(model: ElectronModel): ElectronMachine? {
-        val files = listOf("os.rom", "basic.rom", "plus1.rom", "adfs.rom").map { File(romDirectory, it) }
-        if (files.any { !it.isFile } || !welcome.isFile) {
-            println("Skipping: ROMs or the Welcome disc not found beside $romDirectory")
-            return null
-        }
-        val (os, basic, plus1, adfs) = files.map { it.readBytes() }
+    private fun machine(model: ElectronModel): ElectronMachine {
+        val (os, basic, plus1, adfs) = listOf("os.rom", "basic.rom", "plus1.rom", "adfs.rom").map { File(romDirectory, it).readBytes() }
         return ElectronMachine(
             os, basic,
             plus1 = if (model.hasPlus1) Plus1(plus1) else null,

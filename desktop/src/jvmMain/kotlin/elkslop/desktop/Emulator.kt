@@ -424,6 +424,19 @@ class Emulator(
         synchronized(frameLock) { published.copyInto(destination) }
     }
 
+    /** Runs what [post] queued. One that fails pauses the machine, as an error in the machine does; the rest still run. */
+    private fun runCommands() {
+        while (true) {
+            val command = commands.poll() ?: return
+            try {
+                command(machine)
+            } catch (e: Exception) {
+                paused = true
+                listener.stopped(e)
+            }
+        }
+    }
+
     private fun run() {
         val audio = if (soundEnabled) AudioOutput.open(SAMPLE_RATE, SAMPLE_RATE / 15) else null
         val samples = FloatArray(SAMPLE_RATE / 5)
@@ -433,7 +446,7 @@ class Emulator(
 
         try {
             while (running) {
-                while (true) commands.poll()?.invoke(machine) ?: break
+                runCommands()
                 if (machine !== soundMachine) {
                     machine.ula.sound.startSampling(SAMPLE_RATE, samples.size)
                     soundMachine = machine

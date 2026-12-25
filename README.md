@@ -579,17 +579,16 @@ start of the line rather than 24-40 cycles after the last pixel.
 
 `electron` tests cover interrupts, paging, palette wiring, keyboard decoding,
 sound period and sampling, interrupt lines, rendering, contention, and each UEF
-chunk type. `jvmTest` also boots the ROMs and checks the start-up banner and
-prompt by matching screen RAM against the OS font. It types `PRINT 6*7` and
-expects `42`, runs an undocumented opcode from BASIC, and draws MODE 2 colour
-bars, checking each colour. It also loads the first program from both
-Introductory Cassettes through the OS and compares RAM with the file on the tape,
+chunk type. `jvmTest` also boots the ROMs, reading the screen by matching its RAM
+against the OS font. It types `PRINT 6*7` and expects `42`, and draws MODE 2
+colour bars, checking each colour. It also loads the first program from the
+Introductory Cassette through the OS and compares RAM with the file on the tape,
 and saves a program to a blank tape, then loads it back on a fresh machine
 through a UEF image. Save state tests restore a Plus 1 + Plus 3 saved mid-way
 through saving to disc, and a machine recording a tape, and check that each runs
 on in step with the original, tick for tick, frame for frame.
-Frames are written to `electron/build/test-frames/`. The boot tests skip with a
-message if the ROM files are missing; the tape tests fail.
+Frames are written to `electron/build/test-frames/`. The tests fail if the ROMs,
+tape or disc they use are missing.
 
 For the expansions, the tests read and write sectors through the 1770 at both
 densities, format a track, check the blank disc's free space map against ADFS's

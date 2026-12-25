@@ -14,13 +14,8 @@ import kotlin.test.assertTrue
 class SaveStateTest {
     private val romDirectory = File(System.getProperty("elkslop.romDirectory") ?: "roms")
 
-    private fun machine(model: ElectronModel): ElectronMachine? {
-        val files = listOf("os.rom", "basic.rom", "plus1.rom", "adfs.rom").map { File(romDirectory, it) }
-        if (files.any { !it.isFile }) {
-            println("Skipping: ROMs not found in $romDirectory")
-            return null
-        }
-        val (os, basic, plus1, adfs) = files.map { it.readBytes() }
+    private fun machine(model: ElectronModel): ElectronMachine {
+        val (os, basic, plus1, adfs) = listOf("os.rom", "basic.rom", "plus1.rom", "adfs.rom").map { File(romDirectory, it).readBytes() }
         return ElectronMachine(
             os, basic,
             plus1 = if (model.hasPlus1) Plus1(plus1) else null,
@@ -30,7 +25,7 @@ class SaveStateTest {
 
     @Test
     fun restoredMachineKeepsInStepWithTheOriginal() {
-        val original = machine(ElectronModel.PLUS_1_PLUS_3) ?: return
+        val original = machine(ElectronModel.PLUS_1_PLUS_3)
         val disc = Disc.blank(sides = 1)
         val tape = UefTape.blank()
         original.plus3!!.fdc.drives[0].disc = disc
@@ -51,7 +46,7 @@ class SaveStateTest {
         val snapshot = ElectronSnapshot.parse(image)
         assertEquals(ElectronModel.PLUS_1_PLUS_3, snapshot.model)
         assertEquals("blank", snapshot.notes["disc0.name"])
-        val copy = machine(snapshot.model)!!
+        val copy = machine(snapshot.model)
         copy.ula.cassette.port = snapshot.tape
         copy.plus3!!.fdc.drives[0].disc = snapshot.discs[0]
         snapshot.restoreInto(copy)
@@ -76,7 +71,7 @@ class SaveStateTest {
 
     @Test
     fun aTapeKeepsItsRecordingAndPlace() {
-        val original = machine(ElectronModel.ELECTRON) ?: return
+        val original = machine(ElectronModel.ELECTRON)
         val tape = UefTape.blank()
         original.ula.cassette.port = tape
         original.reset()
@@ -89,7 +84,7 @@ class SaveStateTest {
         assertTrue(original.ula.cassette.transmitting)
         val snapshot = ElectronSnapshot.parse(ElectronSnapshot(original.model, original.saveState(), tape).toBytes())
         assertEquals(tape.position, snapshot.tape!!.position)
-        val copy = machine(ElectronModel.ELECTRON)!!
+        val copy = machine(ElectronModel.ELECTRON)
         copy.ula.cassette.port = snapshot.tape
         snapshot.restoreInto(copy)
         original.runForSeconds(10.0)
@@ -100,18 +95,18 @@ class SaveStateTest {
 
     @Test
     fun aStateOnlyFitsItsModel() {
-        val plus1 = machine(ElectronModel.PLUS_1) ?: return
+        val plus1 = machine(ElectronModel.PLUS_1)
         plus1.reset()
         plus1.runForSeconds(0.5)
         val state = plus1.saveState()
-        val error = assertFailsWith<IllegalArgumentException> { machine(ElectronModel.PLUS_3)!!.restoreState(state) }
+        val error = assertFailsWith<IllegalArgumentException> { machine(ElectronModel.PLUS_3).restoreState(state) }
         assertTrue("Plus 1" in error.message!!, error.message)
-        assertFailsWith<IllegalArgumentException> { machine(ElectronModel.PLUS_1)!!.restoreState(state.copyOf(state.size - 1)) }
+        assertFailsWith<IllegalArgumentException> { machine(ElectronModel.PLUS_1).restoreState(state.copyOf(state.size - 1)) }
     }
 
     @Test
     fun damagedOrForeignFilesAreRefused() {
-        val machine = machine(ElectronModel.ELECTRON) ?: return
+        val machine = machine(ElectronModel.ELECTRON)
         machine.reset()
         val image = ElectronSnapshot(machine.model, machine.saveState()).toBytes()
         assertFailsWith<IllegalArgumentException> { ElectronSnapshot.parse(image.copyOf(image.size - 3)) }
@@ -122,7 +117,7 @@ class SaveStateTest {
 
     @Test
     fun cartridgesComeBackWithTheirImages() {
-        val machine = machine(ElectronModel.PLUS_1) ?: return
+        val machine = machine(ElectronModel.PLUS_1)
         val image = ByteArray(0x4000) { (it * 7).toByte() }
         machine.plus1!!.cartridges[1] = Cartridge(image)
         machine.reset()
@@ -130,7 +125,7 @@ class SaveStateTest {
         val snapshot = ElectronSnapshot.parse(
             ElectronSnapshot(machine.model, machine.saveState(), cartridges = listOf(null, machine.plus1.cartridges[1])).toBytes(),
         )
-        val copy = machine(ElectronModel.PLUS_1)!!
+        val copy = machine(ElectronModel.PLUS_1)
         snapshot.restoreInto(copy)
         assertContentEquals(image, copy.plus1!!.cartridges[1]!!.image)
         assertEquals(null, copy.plus1.cartridges[0])

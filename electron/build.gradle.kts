@@ -29,8 +29,9 @@ kotlin {
 tasks.withType<Test>().configureEach {
     systemProperty("elkslop.romDirectory", rootProject.file("roms").absolutePath)
     systemProperty("elkslop.tapeDirectory", rootProject.file("tapes").absolutePath)
-    inputs.files(rootProject.file("roms/os.rom"), rootProject.file("roms/basic.rom"))
+    inputs.files(listOf("os.rom", "basic.rom", "plus1.rom", "adfs.rom").map { rootProject.file("roms/$it") })
         .withPropertyName("electronRoms")
-    inputs.dir(rootProject.file("tapes")).withPropertyName("electronTapes")
+    inputs.files(rootProject.file("tapes/intro-english.uef"), rootProject.file("discs/welcome.adf"))
+        .withPropertyName("electronMedia")
     testLogging { events("passed", "skipped", "failed") }
 }

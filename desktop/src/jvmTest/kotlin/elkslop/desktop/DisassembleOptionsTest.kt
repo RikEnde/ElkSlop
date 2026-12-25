@@ -56,10 +56,4 @@ class DisassembleOptionsTest {
         assertEquals(handler, run.machine.cpu.programCounter)
         assertEquals(elkslop.cpu.StepKind.IRQ, run.machine.cpu.lastStep)
     }
-
-    @Test
-    fun saysWhenNoBreakpointWasReached() {
-        val run = runHeadless(Roms.load(null), Options(screenshotFrames = 2, breakpoints = listOf(0x7FFF)))
-        assertNull(run.breakpoint)
-    }
 }

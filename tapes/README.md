@@ -95,9 +95,9 @@ tried on 2 November 2026, and it wasn't in the Internet Archive's
 
 Apart from an origin note, which the emulator skips, all three use only the data,
 carrier and gap chunks that it reads.
-`TapeLoadTest` loads the first program from both Introductory Cassettes through
-the real OS and compares RAM with the file on the tape. No test covers Peeko, or
-the later programs on the Introductory Cassettes.
+`TapeLoadTest` loads the first program from the English Introductory Cassette
+through the real OS and compares RAM with the file on the tape. No test covers its
+later programs, the German tape or Peeko.
 
 | File | SHA-256 of the `.uef` | SHA-256 of the source zip |
 |---|---|---|

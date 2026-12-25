@@ -38,6 +38,14 @@ val romResources = tasks.register<Sync>("romResources") {
 }
 kotlin.sourceSets.getByName("jvmMain").resources.srcDir(romResources)
 
+// Files the tests read from the repository, so Gradle reruns them when one changes.
+// The ROMs already count, as resources.
+tasks.withType<Test>().configureEach {
+    inputs.files(
+        listOf("tapes/intro-english.uef", "discs/welcome.adf", "programs/greeting.asm", "programs/hello.bas").map { rootProject.file(it) },
+    ).withPropertyName("testMedia")
+}
+
 val mainCompilation = kotlin.jvm().compilations.getByName("main")
 val mainClassName = "elkslop.desktop.MainKt"
 
